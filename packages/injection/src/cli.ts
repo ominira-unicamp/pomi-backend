@@ -244,41 +244,67 @@ program
         "audita um snapshot completo de disciplinas; use --apply para persistir"
     )
     .option("--apply", "persiste e publica o snapshot", false)
-    .action(async (snapshotDirectory: string, options: { apply: boolean }) => {
-        loadInjectionEnv();
-        const runId = randomUUID();
-        const database = createDatabaseClient(process.env.DATABASE_URL ?? "", {
-            max: 1
-        });
-        try {
-            await injectCatalogDisciplinesSnapshot(
+    .option(
+        "--flexible",
+        "importa registros confiáveis sem excluir pendências",
+        false
+    )
+    .option(
+        "--report <path>",
+        "grava relatório estruturado da importação flexível"
+    )
+    .action(
+        async (
+            snapshotDirectory: string,
+            options: { apply: boolean; flexible: boolean; report?: string }
+        ) => {
+            if (options.flexible && !options.report)
+                throw new Error(
+                    "Modo flexível exige --report para rastrear pendências"
+                );
+            loadInjectionEnv();
+            const runId = randomUUID();
+            const database = createDatabaseClient(
+                process.env.DATABASE_URL ?? "",
                 {
-                    prisma: database,
-                    inputPath: resolve(snapshotDirectory),
-                    runId,
-                    auditContext: {
-                        source: "injection",
-                        runId,
-                        injectionName: "catalog-disciplines-snapshot",
-                        mode: "inject",
-                        trigger: "MANUAL",
-                        requestedBy: process.env.POMI_JOB_REQUESTED_BY ?? "cli"
-                    },
-                    logger: createInjectionLogger(
-                        "catalog-disciplines-snapshot",
-                        runId
-                    )
-                },
-                {
-                    transactionTimeout: 1_800_000,
-                    transactionMaxWait: 60_000,
-                    dryRun: !options.apply
+                    max: 1
                 }
             );
-        } finally {
-            await database.$disconnect();
+            try {
+                await injectCatalogDisciplinesSnapshot(
+                    {
+                        prisma: database,
+                        inputPath: resolve(snapshotDirectory),
+                        runId,
+                        auditContext: {
+                            source: "injection",
+                            runId,
+                            injectionName: "catalog-disciplines-snapshot",
+                            mode: "inject",
+                            trigger: "MANUAL",
+                            requestedBy:
+                                process.env.POMI_JOB_REQUESTED_BY ?? "cli"
+                        },
+                        logger: createInjectionLogger(
+                            "catalog-disciplines-snapshot",
+                            runId
+                        )
+                    },
+                    {
+                        transactionTimeout: 1_800_000,
+                        transactionMaxWait: 60_000,
+                        dryRun: !options.apply,
+                        flexible: options.flexible,
+                        reportPath: options.report
+                            ? resolve(options.report)
+                            : undefined
+                    }
+                );
+            } finally {
+                await database.$disconnect();
+            }
         }
-    });
+    );
 
 program
     .command("request <name> [mode]")

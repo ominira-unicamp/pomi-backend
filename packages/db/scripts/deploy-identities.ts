@@ -10,6 +10,7 @@ import {
     inspectOtherApplicationData,
     migrateAuthUsers
 } from "../src/authUserMigration.js";
+import { installContainmentAudit } from "../src/containmentAudit.js";
 import {
     canonicalIdentity,
     canonicalIdentityInclude
@@ -227,6 +228,7 @@ try {
         );
     }
     deploy();
+    await installContainmentAudit(prisma);
     const afterCleanup = await inspectIdentityCleanup(prisma);
     if (beforeCleanup.digest !== afterCleanup.digest)
         throw new Error("Post-cleanup application preservation audit failed.");

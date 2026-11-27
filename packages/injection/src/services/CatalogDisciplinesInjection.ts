@@ -5,7 +5,7 @@ import {
     CourseOfferingPeriod,
     Prisma
 } from "@pomi/db";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import {
     withAuditTransaction,
     type InjectionAuditContext
@@ -22,6 +22,10 @@ export type CatalogDisciplinesInjectionOptions = {
     reconcileMissingCatalogCourses?: boolean;
     relationshipsInputPath?: string;
     dryRun?: boolean;
+    flexible?: boolean;
+    reportPath?: string;
+    onReport?: (report: FlexibleCatalogReport) => void;
+    additionalSourceIssues?: unknown[];
 };
 
 class CatalogDisciplinesDryRunRollback extends Error {}
@@ -59,7 +63,7 @@ type Discipline = {
 type CatalogCourse = Omit<Discipline, "prerequisites"> & {
     prerequisites?: Discipline["prerequisites"];
 };
-type Catalog = {
+export type Catalog = {
     year: number;
     sourceUrl: string;
     courses: CatalogCourse[];
@@ -201,7 +205,11 @@ export async function injectCatalogDisciplines(
         strict = false,
         reconcileMissingCatalogCourses = false,
         relationshipsInputPath,
-        dryRun = false
+        dryRun = false,
+        flexible = false,
+        reportPath,
+        onReport,
+        additionalSourceIssues = []
     }: CatalogDisciplinesInjectionOptions = {}
 ) {
     if (!Number.isInteger(transactionTimeout) || transactionTimeout < 1)
@@ -226,8 +234,30 @@ export async function injectCatalogDisciplines(
     if (catalogs.length === 0)
         throw new Error("Nenhum catálogo encontrado no arquivo de entrada");
 
-    const scrapeIssues =
-        "issues" in raw && Array.isArray(raw.issues) ? raw.issues : [];
+    const scrapeIssues = [
+        ...("issues" in raw && Array.isArray(raw.issues) ? raw.issues : []),
+        ...additionalSourceIssues
+    ];
+    if (flexible) {
+        if (phase !== "all" || reconcileMissingCatalogCourses)
+            throw new Error(
+                "Modo flexível exige fase all sem reconciliação destrutiva"
+            );
+        const report = await injectFlexibleCatalogDisciplines(
+            {
+                prisma,
+                inputPath,
+                logger,
+                auditContext,
+                runId: auditContext.runId
+            },
+            catalogs,
+            scrapeIssues,
+            { transactionTimeout, transactionMaxWait, dryRun, reportPath }
+        );
+        onReport?.(report);
+        return;
+    }
     const ignoredSourceIssues = scrapeIssues.filter(isIgnoredSourceIssue);
     if (ignoredSourceIssues.length > 0)
         logger.warn(
@@ -304,7 +334,7 @@ function mergeCatalogDisciplineRelationships(
         relationshipInput.catalogs.flatMap((catalog) =>
             catalog.courses.map((course) => [
                 `${catalog.year}:${normalizeCourseCode(course.code)}`,
-                course.prerequisites ?? { any: [] }
+                course.prerequisites
             ])
         )
     );
@@ -314,7 +344,7 @@ function mergeCatalogDisciplineRelationships(
             courses: catalog.courses.map((course) => {
                 const key = `${catalog.year}:${normalizeCourseCode(course.code)}`;
                 const prerequisites = relationships.get(key);
-                if (!prerequisites)
+                if (!relationships.has(key))
                     throw new Error(`Relações ausentes para ${key}`);
                 return { ...course, prerequisites };
             })
@@ -333,6 +363,7 @@ type PhaseContext = {
     transactionMaxWait: number;
     reconcileMissingCatalogCourses: boolean;
     transaction?: Prisma.TransactionClient;
+    coursesOnly?: boolean;
 };
 
 function phaseDatabase(context: PhaseContext) {
@@ -532,6 +563,7 @@ async function injectCatalogPhase(context: PhaseContext) {
             const savepoint = `catalog_phase_${savepointCounter++}`;
             const changeStart = context.changes.length;
             try {
+                await tx.$executeRawUnsafe(`SAVEPOINT ${savepoint}`);
                 if (
                     !catalogId ||
                     !source.code ||
@@ -544,7 +576,6 @@ async function injectCatalogPhase(context: PhaseContext) {
                     throw issue("Disciplina sem créditos", {
                         code: source.code
                     });
-                await tx.$executeRawUnsafe(`SAVEPOINT ${savepoint}`);
                 const existingCourse = courseByCode.get(source.code);
                 if (
                     existingCourse &&
@@ -564,15 +595,17 @@ async function injectCatalogPhase(context: PhaseContext) {
                     );
                 const updateGlobalName =
                     !existingCourse ||
-                    shouldUpdateGlobalCourseName(
-                        latestCatalogYears.get(existingCourse.id) ?? null,
-                        source.catalog.year
-                    );
+                    (!context.coursesOnly &&
+                        shouldUpdateGlobalCourseName(
+                            latestCatalogYears.get(existingCourse.id) ?? null,
+                            source.catalog.year
+                        ));
                 const courseData = {
                     name: updateGlobalName
                         ? source.discipline.name.trim()
                         : existingCourse!.name,
-                    credits: source.discipline.credits,
+                    credits:
+                        existingCourse?.credits ?? source.discipline.credits,
                     ...(existingCourse?.unitId != null
                         ? { unitId: existingCourse.unitId }
                         : {})
@@ -633,6 +666,13 @@ async function injectCatalogPhase(context: PhaseContext) {
                         },
                         after: { code: source.code, ...courseData }
                     });
+                if (context.coursesOnly) {
+                    await tx.$executeRawUnsafe(
+                        `RELEASE SAVEPOINT ${savepoint}`
+                    );
+                    imported += 1;
+                    continue;
+                }
                 const coordinatorName =
                     typeof source.discipline.coordinator === "string"
                         ? source.discipline.coordinator.trim()
@@ -1106,4 +1146,363 @@ async function injectRelationshipsPhase(context: PhaseContext) {
         return { disciplines: sources.length, imported, skipped };
     });
     return result;
+}
+
+export type FlexibleCatalogReport = {
+    runId: string;
+    dryRun: boolean;
+    outcome: "prepared" | "preview" | "applied" | "failed";
+    inputPath: string;
+    snapshotId?: string;
+    years: number[];
+    sourceIssues: unknown[];
+    records: Array<{
+        year: number;
+        code: string;
+        sourceUrl: string;
+        sourceName: unknown;
+        sourceCredits: unknown;
+        course: "accepted" | "pending";
+        annual: "accepted" | "pending";
+        reasons: unknown[];
+    }>;
+    creditConflicts: Array<{
+        year: number;
+        code: string;
+        sourceUrl: string;
+        preservedCredits: number;
+        incomingCredits: number;
+    }>;
+    changes: PhaseContext["changes"];
+};
+
+export function classifyFlexibleCatalogSources(
+    catalogs: Catalog[],
+    sourceIssues: unknown[]
+) {
+    const issues = sourceIssues.filter(
+        (value): value is Record<string, unknown> =>
+            Boolean(value) && typeof value === "object"
+    );
+    for (const value of issues) {
+        if (isIgnoredSourceIssue(value)) continue;
+        const path = typeof value.path === "string" ? value.path : "";
+        if (
+            !path.startsWith("disciplines.") &&
+            !["load-error", "missing-required-section"].includes(
+                String(value.code)
+            )
+        )
+            throw new Error("Issue sem escopo seguro para importação flexível");
+    }
+    const keys = new Set<string>();
+    const declarations = new Map<string, CatalogCourse["prerequisites"]>(
+        catalogs.flatMap((catalog) =>
+            catalog.courses.map(
+                (course) =>
+                    [
+                        `${catalog.year}:${normalizeCourseCode(course.code)}`,
+                        course.prerequisites
+                    ] as const
+            )
+        )
+    );
+    return sourcesOf(catalogs).map((source) => {
+        const key = `${source.catalog.year}:${source.code}`;
+        if (keys.has(key)) throw new Error(`Disciplina duplicada: ${key}`);
+        keys.add(key);
+        const reasons = issues.filter((value) => {
+            if (isIgnoredSourceIssue(value)) return false;
+            const match = String(value.path ?? "").match(
+                /^disciplines\.([^.]+)(?:\.|$)/
+            );
+            if (match) return normalizeCourseCode(match[1]) === source.code;
+            const input = value.input as { url?: string } | undefined;
+            return Boolean(
+                input?.url && input.url === source.discipline.sourceUrl
+            );
+        });
+        const workloadFields = new Set([
+            "theoreticalHours",
+            "practicalHours",
+            "laboratoryHours",
+            "guidedActivityHours",
+            "distanceHours",
+            "guidedExtensionHours",
+            "practicalExtensionHours",
+            "weeks",
+            "weeklyClassHours",
+            "classroomHours"
+        ]);
+        const value = source.discipline;
+        if (
+            !value.workload ||
+            typeof value.workload !== "object" ||
+            Object.entries(value.workload).some(
+                ([field, hours]) =>
+                    !workloadFields.has(field) ||
+                    (hours !== null && (!Number.isInteger(hours) || hours < 0))
+            )
+        )
+            reasons.push(
+                issue("Carga horária inválida", {
+                    path: `disciplines.${source.code}.workload`
+                })
+            );
+        if (value.offeringPeriod && !period(value.offeringPeriod))
+            reasons.push(issue("Período de oferecimento desconhecido"));
+        if (value.evaluation && !evaluation(value.evaluation))
+            reasons.push(issue("Modo de avaliação desconhecido"));
+        if (value.finalExam !== null && typeof value.finalExam !== "boolean")
+            reasons.push(issue("Indicador de exame inválido"));
+        if (
+            value.minimumAttendancePercent !== null &&
+            (typeof value.minimumAttendancePercent !== "number" ||
+                !Number.isFinite(value.minimumAttendancePercent) ||
+                value.minimumAttendancePercent < 0 ||
+                value.minimumAttendancePercent > 100)
+        )
+            reasons.push(issue("Frequência mínima inválida"));
+        for (const field of ["syllabus", "bibliography"] as const)
+            if (value[field] !== null && typeof value[field] !== "string")
+                reasons.push(issue("Campo textual inválido", { field }));
+        const declaredPrerequisites = declarations.get(key);
+        const validMetadata =
+            /^(?:[A-Z]{1,3}\d{3,4}|F \d{3,4})$/.test(source.code) &&
+            typeof source.discipline.name === "string" &&
+            Boolean(source.discipline.name.trim()) &&
+            /\p{L}/u.test(source.discipline.name) &&
+            Number.isInteger(source.discipline.credits) &&
+            (source.discipline.credits as number) >= 0 &&
+            !reasons.some(
+                (value) =>
+                    /\.(?:code|name|credits)$/.test(String(value.path ?? "")) ||
+                    String(value.path ?? "") === `disciplines.${source.code}` ||
+                    value.code === "load-error"
+            );
+        return { source, validMetadata, reasons, declaredPrerequisites };
+    });
+}
+
+async function injectFlexibleCatalogDisciplines(
+    context: InjectionContext,
+    catalogs: Catalog[],
+    sourceIssues: unknown[],
+    options: {
+        transactionTimeout: number;
+        transactionMaxWait: number;
+        dryRun: boolean;
+        reportPath?: string;
+    }
+): Promise<FlexibleCatalogReport> {
+    const classified = classifyFlexibleCatalogSources(catalogs, sourceIssues);
+    const valid = classified.filter((item) => item.validMetadata);
+    const selectCatalogs = (sources: CatalogCourseSource[]) =>
+        catalogs.map((catalog) => ({
+            ...catalog,
+            courses: sources
+                .filter((source) => source.catalog === catalog)
+                .map((source) => source.discipline)
+        }));
+    const report: FlexibleCatalogReport = {
+        runId: context.runId,
+        dryRun: options.dryRun,
+        outcome: "prepared",
+        inputPath: context.inputPath,
+        snapshotId: context.auditContext.snapshotId,
+        years: catalogs.map((catalog) => catalog.year),
+        sourceIssues,
+        records: [],
+        creditConflicts: [],
+        changes: []
+    };
+    if (!options.reportPath)
+        throw new Error(
+            "Modo flexível exige caminho de relatório por execução"
+        );
+    await writeFile(
+        options.reportPath,
+        JSON.stringify(report, null, 2) + "\n",
+        { mode: 0o600, flag: "wx" }
+    );
+    try {
+        await withAuditTransaction(
+            context.prisma,
+            context.auditContext,
+            async (transaction) => {
+                const base: PhaseContext = {
+                    prisma: context.prisma,
+                    auditContext: context.auditContext,
+                    catalogs: selectCatalogs(valid.map((item) => item.source)),
+                    logger: context.logger,
+                    changes: report.changes,
+                    errors: [],
+                    transactionTimeout: options.transactionTimeout,
+                    transactionMaxWait: options.transactionMaxWait,
+                    reconcileMissingCatalogCourses: false,
+                    transaction
+                };
+                const before = await transaction.course.findMany({
+                    select: { code: true, credits: true }
+                });
+                const credits = new Map(
+                    before.map((course) => [
+                        normalizeCourseCode(course.code),
+                        course.credits
+                    ])
+                );
+                for (const { source } of valid) {
+                    const preserved = credits.get(source.code);
+                    if (
+                        preserved !== undefined &&
+                        preserved !== source.discipline.credits
+                    )
+                        report.creditConflicts.push({
+                            year: source.catalog.year,
+                            code: source.code,
+                            sourceUrl:
+                                source.discipline.sourceUrl ??
+                                source.catalog.sourceUrl,
+                            preservedCredits: preserved,
+                            incomingCredits: source.discipline.credits as number
+                        });
+                    if (preserved === undefined)
+                        credits.set(
+                            source.code,
+                            source.discipline.credits as number
+                        );
+                }
+                await injectCatalogPhase({ ...base, coursesOnly: true });
+                if (base.errors.length)
+                    throw new Error(
+                        "Falha inesperada ao cadastrar disciplinas"
+                    );
+                const rows = await transaction.course.findMany({
+                    select: {
+                        id: true,
+                        code: true,
+                        name: true,
+                        credits: true,
+                        unitId: true
+                    }
+                });
+                const byCode = new Map(
+                    rows.map((course) => [
+                        normalizeCourseCode(course.code),
+                        course
+                    ])
+                );
+                const accepted: CatalogCourseSource[] = [];
+                for (const item of classified) {
+                    const { source } = item;
+                    const reasons: unknown[] = [...item.reasons];
+                    if (!item.validMetadata)
+                        reasons.push(
+                            issue(
+                                "Código, nome ou créditos sem comprovação válida"
+                            )
+                        );
+                    if (item.validMetadata && reasons.length === 0) {
+                        try {
+                            const prerequisites = item.declaredPrerequisites;
+                            if (
+                                !prerequisites ||
+                                !Array.isArray(prerequisites.any)
+                            )
+                                throw issue("Pré-requisitos não declarados");
+                            for (const group of prerequisites.any)
+                                if (
+                                    !Array.isArray(group.all) ||
+                                    group.all.length === 0
+                                )
+                                    throw issue(
+                                        "Grupo de pré-requisitos vazio ou inválido"
+                                    );
+                            prerequisiteGroups(
+                                source.discipline,
+                                byCode,
+                                source.catalog.year,
+                                source.code
+                            );
+                        } catch (error) {
+                            reasons.push(
+                                error instanceof Error
+                                    ? { message: error.message }
+                                    : error
+                            );
+                        }
+                    }
+                    if (item.validMetadata && reasons.length === 0)
+                        accepted.push(source);
+                    report.records.push({
+                        year: source.catalog.year,
+                        code: source.code,
+                        sourceUrl:
+                            source.discipline.sourceUrl ??
+                            source.catalog.sourceUrl,
+                        sourceName: source.discipline.name,
+                        sourceCredits: source.discipline.credits,
+                        course: item.validMetadata ? "accepted" : "pending",
+                        annual:
+                            item.validMetadata && reasons.length === 0
+                                ? "accepted"
+                                : "pending",
+                        reasons
+                    });
+                }
+                const annual = { ...base, catalogs: selectCatalogs(accepted) };
+                await injectCatalogPhase(annual);
+                await injectRelationshipsPhase(annual);
+                if (base.errors.length)
+                    throw new Error(
+                        "Falha inesperada ao persistir registros anuais; lote revertido"
+                    );
+                await writeFile(
+                    options.reportPath!,
+                    JSON.stringify(report, null, 2) + "\n",
+                    { mode: 0o600 }
+                );
+                if (options.dryRun)
+                    throw new CatalogDisciplinesDryRunRollback(
+                        "Preview flexível concluído"
+                    );
+            },
+            {
+                timeout: options.transactionTimeout,
+                maxWait: options.transactionMaxWait
+            }
+        );
+    } catch (error) {
+        if (!(error instanceof CatalogDisciplinesDryRunRollback)) {
+            report.outcome = "failed";
+            await writeFile(
+                options.reportPath,
+                JSON.stringify(report, null, 2) + "\n",
+                { mode: 0o600 }
+            );
+            throw error;
+        }
+    }
+    report.outcome = options.dryRun ? "preview" : "applied";
+    if (options.reportPath)
+        await writeFile(
+            options.reportPath,
+            JSON.stringify(report, null, 2) + "\n",
+            { mode: 0o600 }
+        );
+    for (const change of report.changes) context.logger.change(change);
+    context.logger.info(
+        {
+            dryRun: options.dryRun,
+            annualAccepted: report.records.filter(
+                (item) => item.annual === "accepted"
+            ).length,
+            pending: report.records.filter((item) => item.annual === "pending")
+                .length,
+            creditConflicts: report.creditConflicts.length,
+            reportPath: options.reportPath
+        },
+        "Importação flexível de disciplinas concluída"
+    );
+    return report;
 }

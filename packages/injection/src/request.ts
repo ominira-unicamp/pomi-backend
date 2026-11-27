@@ -1,6 +1,7 @@
 import { isInjectionName } from "./registry.js";
 
 export type InjectionRequestParameters = {
+    profile?: string;
     year?: number;
     firstYear?: number;
     lastYear?: number;
@@ -16,6 +17,19 @@ export function isRequestableInjection(name: string): boolean {
     return isInjectionName(name);
 }
 
+export function validateContainmentParameters(
+    parameters: Record<string, unknown>
+) {
+    if (
+        Object.entries(parameters).some(
+            ([key, value]) => key !== "root" && value !== undefined
+        )
+    )
+        throw new Error(
+            "course-containments não aceita seletores de partição ou snapshot"
+        );
+}
+
 export function injectionRequestPartition(
     options: InjectionRequestParameters,
     name?: string,
@@ -24,6 +38,15 @@ export function injectionRequestPartition(
     partitionKey?: string;
     parameters: Record<string, unknown>;
 } {
+    if (name === "course-containments") {
+        const { profile, ...parameters } = options;
+        if (profile !== undefined && profile !== "available")
+            throw new Error(
+                "course-containments não aceita perfil de workflow"
+            );
+        validateContainmentParameters(parameters as Record<string, unknown>);
+        return { parameters: {} };
+    }
     if (name === "catalog-disciplines-snapshot") {
         const parameters = annualInjectionParameters({ ...options }, now);
         return { partitionKey: String(parameters.year), parameters };

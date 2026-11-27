@@ -28,11 +28,13 @@ export async function readSnapshotManifest(
     {
         protocol,
         version,
-        requiredComponents = []
+        requiredComponents = [],
+        allowPartial = false
     }: {
         protocol: string;
         version: number | number[];
         requiredComponents?: string[];
+        allowPartial?: boolean;
     }
 ) {
     const manifest = JSON.parse(
@@ -43,7 +45,10 @@ export async function readSnapshotManifest(
         !(Array.isArray(version) ? version : [version]).includes(
             manifest.version
         ) ||
-        manifest.status !== "COMPLETE" ||
+        !(
+            manifest.status === "COMPLETE" ||
+            (allowPartial && manifest.status === "PARTIAL")
+        ) ||
         typeof manifest.snapshotId !== "string" ||
         !manifest.partition ||
         typeof manifest.partition !== "object" ||
@@ -52,19 +57,37 @@ export async function readSnapshotManifest(
     )
         throw new Error("Protocolo de snapshot incompatível");
     for (const name of requiredComponents)
-        if (manifest.components[name]?.status !== "COMPLETE")
+        if (
+            manifest.components[name]?.status !== "COMPLETE" &&
+            !(
+                allowPartial &&
+                manifest.components[name]?.status === "FAILED" &&
+                manifest.components[name]?.path &&
+                manifest.components[name]?.sha256
+            )
+        )
             throw new Error(`Componente obrigatório incompleto: ${name}`);
     return manifest;
 }
 
 export async function snapshotComponentPaths(
     inputPath: string,
-    manifest: SnapshotManifest
+    manifest: SnapshotManifest,
+    { allowPartial = false }: { allowPartial?: boolean } = {}
 ) {
     const snapshotDirectory = resolve(inputPath);
     const paths = new Map<string, string>();
     for (const [name, component] of Object.entries(manifest.components)) {
-        if (component.status !== "COMPLETE") continue;
+        if (
+            component.status !== "COMPLETE" &&
+            !(
+                allowPartial &&
+                component.status === "FAILED" &&
+                component.path &&
+                component.sha256
+            )
+        )
+            continue;
         if (!component.path || !component.sha256)
             throw new Error(`Metadados incompletos no componente ${name}`);
         const path = resolve(snapshotDirectory, component.path);

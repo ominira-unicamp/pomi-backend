@@ -11,7 +11,8 @@ test("always exposes latestCatalogCourse and strips persistence relations", () =
         credits: 6,
         unitId: 1,
         unit: { code: "IC" },
-        catalogCourses: []
+        catalogCourses: [],
+        containment: null
     });
 
     assert.deepEqual(course, {
@@ -22,7 +23,8 @@ test("always exposes latestCatalogCourse and strips persistence relations", () =
         prefix: "MC",
         unitId: 1,
         unitCode: "IC",
-        latestCatalogCourse: null
+        latestCatalogCourse: null,
+        containedIn: []
     });
     assert.equal(IO.schema.safeParse(course).success, true);
     const { latestCatalogCourse: _latest, ...withoutLatest } = course;

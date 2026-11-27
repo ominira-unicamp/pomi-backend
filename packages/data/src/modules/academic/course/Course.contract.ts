@@ -44,6 +44,34 @@ const courses = defineResource({
     }
 });
 
+const containmentMember = z
+    .object({
+        courseId: z.number().int().positive(),
+        prerequisiteOnly: z.boolean().openapi({
+            description:
+                "Indica relação restrita ao cumprimento de pré-requisitos. Ausência dessa restrição não comprova equivalência acadêmica."
+        })
+    })
+    .strict()
+    .openapi("CourseContainmentMember", {
+        "x-pomi-schema": {
+            kind: "value-object",
+            publicName: "CourseContainmentMember"
+        }
+    });
+
+const containmentAlternative = z
+    .object({
+        all: z.array(containmentMember).min(1)
+    })
+    .strict()
+    .openapi("CourseContainmentAlternative", {
+        "x-pomi-schema": {
+            kind: "value-object",
+            publicName: "CourseContainmentAlternative"
+        }
+    });
+
 const courseEntity = z
     .object({
         id: z.number().int().openapi({
@@ -74,6 +102,10 @@ const courseEntity = z
         unitCode: z.string().min(1).nullable().openapi({
             description: "Sigla da unidade responsável, quando conhecida.",
             example: "IC"
+        }),
+        containedIn: z.array(containmentAlternative).openapi({
+            description:
+                "Alternativas de conjuntos de disciplinas que contêm o conteúdo da disciplina consultada. Basta uma alternativa (OU), cujos membros são considerados conjuntamente (E). A ordem não tem significado acadêmico. Lista vazia indica ausência de continência cadastrada; não comprova ausência na fonte nem vigência para um catálogo específico."
         }),
         latestCatalogCourse: z
             .object(catalogCourseIO.schema.shape)

@@ -577,8 +577,47 @@ model Course {
   periodPlanningManualCourses PeriodPlanningManualCourse[]
   catalogPrerequisiteItems    CatalogCoursePrerequisiteItem[]
   courseTags                  CourseTag[]
+  containment                 CourseContainment?       @relation("ContainedCourse")
+  containmentMemberships      CourseContainmentMember[] @relation("ContainingCourse")
 
   @@index([unitId])
+  @@schema("data")
+}
+
+model CourseContainment {
+  id        Int      @id @default(autoincrement())
+  courseId  Int      @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  course Course                   @relation("ContainedCourse", fields: [courseId], references: [id], onDelete: Restrict)
+  groups CourseContainmentGroup[]
+
+  @@schema("data")
+}
+
+model CourseContainmentGroup {
+  id            Int @id @default(autoincrement())
+  containmentId Int
+
+  containment CourseContainment         @relation(fields: [containmentId], references: [id], onDelete: Cascade)
+  members     CourseContainmentMember[]
+
+  @@index([containmentId])
+  @@schema("data")
+}
+
+model CourseContainmentMember {
+  id               Int     @id @default(autoincrement())
+  groupId          Int
+  courseId         Int
+  prerequisiteOnly Boolean
+
+  group  CourseContainmentGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  course Course                 @relation("ContainingCourse", fields: [courseId], references: [id], onDelete: Restrict)
+
+  @@unique([groupId, courseId, prerequisiteOnly])
+  @@index([courseId])
   @@schema("data")
 }
 

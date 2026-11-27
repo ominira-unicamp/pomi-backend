@@ -24,7 +24,10 @@ import { loadInjectionEnv } from "./env.js";
 import { createInjectionLogger } from "./logger.js";
 import { runProcess } from "./process.js";
 import { createInjectionService, type InjectionService } from "./registry.js";
-import { annualInjectionParameters } from "./request.js";
+import {
+    annualInjectionParameters,
+    validateContainmentParameters
+} from "./request.js";
 import { readSnapshotManifest } from "./snapshots.js";
 import {
     validateWorkflowArtifact,
@@ -92,6 +95,13 @@ async function runInjectionInternal(
     executionContext: InjectionRunContext = {}
 ) {
     loadInjectionEnv();
+    if (definition.name === "course-containments") {
+        validateContainmentParameters(parameters);
+        if (definition.snapshot || definition.partitioning)
+            throw new Error(
+                "course-containments requer entrada global sem snapshot ou partição"
+            );
+    }
     if (mode !== "obtain" && !process.env.DATABASE_URL)
         throw new Error(
             "DATABASE_URL deve ser configurada para executar a injection"

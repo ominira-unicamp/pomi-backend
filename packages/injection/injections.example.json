@@ -218,6 +218,40 @@
                 "transactionTimeout": 600000,
                 "transactionMaxWait": 60000
             }
+        },
+        {
+            "name": "course-containments",
+            "description": "Continências globais de disciplinas com reconciliação estrita",
+            "obtain": {
+                "command": "node",
+                "args": [
+                    "--import",
+                    "unicamp-scrapper-cli/dist/telemetry-bootstrap.js",
+                    "unicamp-scrapper-cli/dist/index.js",
+                    "continencia-equivalencia",
+                    "--no-cache",
+                    "--request-interval",
+                    "1000",
+                    "--fetch-concurrency",
+                    "1",
+                    "--retries",
+                    "1",
+                    "--output",
+                    "${POMI_PROVIDER_OUTPUT}"
+                ],
+                "cwd": "scrapper-aulas",
+                "env": {},
+                "timeoutMs": 300000
+            },
+            "input": {
+                "directory": "data/course-containments",
+                "fileName": "continencias.json"
+            },
+            "allowIssues": false,
+            "options": {
+                "transactionTimeout": 120000,
+                "transactionMaxWait": 10000
+            }
         }
     ]
 }

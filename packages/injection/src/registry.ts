@@ -24,6 +24,10 @@ import {
 } from "./services/CatalogInjection.js";
 import { injectCatalogProgramsSnapshot } from "./services/CatalogProgramsSnapshotInjection.js";
 import {
+    injectCourseContainments,
+    type CourseContainmentsInjectionOptions
+} from "./services/CourseContainmentsInjection.js";
+import {
     injectDailyMenus,
     type DailyMenusInjectionOptions
 } from "./services/DailyMenusInjection.js";
@@ -65,6 +69,13 @@ const services: Record<
     string,
     (options: InjectionOptions) => InjectionService
 > = {
+    "course-containments": (options) =>
+        createService(
+            async (context, settings: CourseContainmentsInjectionOptions) => {
+                await injectCourseContainments(context, settings);
+            },
+            options
+        ),
     "academic-data": (options) =>
         createService(
             injectAcademicData,
