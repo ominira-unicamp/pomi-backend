@@ -1,7 +1,6 @@
 import z from "zod";
 
 import IO from "#/modules/academic/course/Course.contract.js";
-import catalogCourseEntity from "#/modules/catalog/catalog-course/CatalogCourse.entity.js";
 import { MyPrisma } from "@pomi/db";
 
 const prismaCourseFieldSelection = {
@@ -11,16 +10,15 @@ const prismaCourseFieldSelection = {
                 groups: {
                     select: {
                         members: {
-                            select: { courseId: true, prerequisiteOnly: true }
+                            select: {
+                                courseId: true,
+                                prerequisiteOnly: true,
+                                course: { select: { code: true } }
+                            }
                         }
                     }
                 }
             }
-        },
-        catalogCourses: {
-            ...catalogCourseEntity.selection,
-            orderBy: { catalog: { year: "desc" } },
-            take: 1
         },
         unit: {
             select: {
@@ -37,15 +35,21 @@ type PrismaCoursePayload = MyPrisma.CourseGetPayload<
 function buildCourseEntity(
     course: PrismaCoursePayload
 ): z.infer<typeof IO.schema> {
-    const { unit, catalogCourses, containment, ...rest } = course;
+    const { unit, containment, ...rest } = course;
     const containedIn = (containment?.groups ?? [])
         .map((group) => ({
-            all: [...group.members].sort(
-                (left, right) =>
-                    left.courseId - right.courseId ||
-                    Number(left.prerequisiteOnly) -
-                        Number(right.prerequisiteOnly)
-            )
+            all: group.members
+                .map(({ courseId, prerequisiteOnly, course }) => ({
+                    courseId,
+                    courseCode: course.code,
+                    prerequisiteOnly
+                }))
+                .sort(
+                    (left, right) =>
+                        left.courseId - right.courseId ||
+                        Number(left.prerequisiteOnly) -
+                            Number(right.prerequisiteOnly)
+                )
         }))
         .sort((left, right) =>
             JSON.stringify(left.all).localeCompare(JSON.stringify(right.all))
@@ -54,10 +58,7 @@ function buildCourseEntity(
         ...rest,
         prefix: rest.code.slice(0, 2).toUpperCase(),
         unitCode: unit?.code ?? null,
-        containedIn,
-        latestCatalogCourse: catalogCourses[0]
-            ? catalogCourseEntity.build(catalogCourses[0])
-            : null
+        containedIn
     };
 }
 

@@ -7,7 +7,7 @@ import test from "node:test";
 
 const databaseUrl = process.env.POMI_DATA_TEST_DATABASE_URL;
 test(
-    "Course preserva continências em detalhe, paginação e filtros SQL de catálogo",
+    "Course preserva continências em detalhe, paginação e filtro histórico de catálogo",
     { skip: !databaseUrl },
     async () => {
         assert.match(new URL(databaseUrl!).pathname, /_test$/);
@@ -69,6 +69,13 @@ test(
             if (!detail.isOk()) return;
             IO.schema.parse(detail.value);
             assert.equal(detail.value.containedIn.length, 2);
+            assert.deepEqual(
+                detail.value.containedIn
+                    .flatMap((group) => group.all)
+                    .map((member) => [member.courseId, member.courseCode])
+                    .sort(),
+                [b, c, d].map((course) => [course.id, course.code]).sort()
+            );
             assert.equal(
                 detail.value.containedIn.flatMap((group) => group.all).length,
                 3
@@ -99,7 +106,7 @@ test(
             const specialized = await service.list(
                 IO.list.request.parse({
                     query: {
-                        filter: { latestCatalogCourse: { catalogYear: year } }
+                        filter: { catalogYear: String(year) }
                     }
                 }).query
             );

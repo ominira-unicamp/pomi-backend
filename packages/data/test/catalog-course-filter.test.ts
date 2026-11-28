@@ -105,7 +105,7 @@ test("parses catalog course sorting in client priority order", () => {
     ]);
 });
 
-test("rejects catalog course fields and operators outside the profile", () => {
+test("rejects unsupported text equality and accepts expanded enum operators", () => {
     assert.equal(
         IO.list.request.safeParse({
             query: { filter: { name: { eq: "Cálculo" } } }
@@ -116,7 +116,7 @@ test("rejects catalog course fields and operators outside the profile", () => {
         IO.list.request.safeParse({
             query: { filter: { offeringPeriod: { ne: "ALL_PERIODS" } } }
         }).success,
-        false
+        true
     );
 });
 
@@ -177,6 +177,11 @@ test("compiles catalog course sorting before Prisma pagination", async () => {
     const queries: unknown[] = [];
     const service = createCatalogCourseService({
         prisma: {
+            $transaction: async function (
+                action: (client: unknown) => Promise<unknown>
+            ) {
+                return action(this);
+            },
             catalogCourse: {
                 count: async () => 0,
                 findMany: async (query: unknown) => {

@@ -21,8 +21,10 @@ import {
     type ResolvedPagination,
     type Result
 } from "@pomi/api-core";
-import type { MyPrisma, PrismaClient } from "@pomi/db";
+import { MyPrisma, type PrismaClient } from "@pomi/db";
 import z from "zod";
+import { listCatalogCoursesWithTextFilters } from "./CatalogCourse.query.js";
+import { catalogCourseExtendedWhere } from "./CatalogCourse.where.js";
 
 type CatalogCourse = z.infer<typeof IO.schema>;
 type Query = z.infer<typeof IO.list.request>["query"];
@@ -30,13 +32,10 @@ type Query = z.infer<typeof IO.list.request>["query"];
 const catalogCourseWhere = prismaWhereFor<MyPrisma.CatalogCourseWhereInput>();
 const catalogCourseWhereDefinitions = {
     "catalogId": catalogCourseWhere.numberAt("catalogId"),
-    "catalogYear": catalogCourseWhere.numberAt("catalog.year"),
     "courseId": catalogCourseWhere.numberAt("courseId"),
     "courseCode": catalogCourseWhere.stringAt("course.code"),
     "unit.id": catalogCourseWhere.numberAt("course.unit.id"),
-    "unit.code": catalogCourseWhere.stringAt("course.unit.code"),
-    "coordinatorId": catalogCourseWhere.numberAt("coordinatorId"),
-    "offeringPeriod": catalogCourseWhere.enumAt("offeringPeriod")
+    "unit.code": catalogCourseWhere.stringAt("course.unit.code")
 } satisfies Record<
     CatalogCourseFilterName,
     FilterWhereBuilder<MyPrisma.CatalogCourseWhereInput>
@@ -45,11 +44,25 @@ const catalogCourseWhereDefinitions = {
 export function catalogCourseFilterWhere(
     filter: CatalogCourseFilter | undefined
 ): MyPrisma.CatalogCourseWhereInput[] {
-    return compileFilterWhere<MyPrisma.CatalogCourseWhereInput>(
-        filter,
-        catalogCourseWhereDefinitions,
-        "catalog course"
+    const scalar = (filter ?? []).filter(
+        (expression) => expression.path[0] !== "prerequisites"
     );
+    return [
+        ...scalar.flatMap((expression) =>
+            expression.path.join(".") in catalogCourseWhereDefinitions
+                ? compileFilterWhere<MyPrisma.CatalogCourseWhereInput>(
+                      [expression],
+                      catalogCourseWhereDefinitions,
+                      "catalog course"
+                  )
+                : catalogCourseExtendedWhere([expression])
+        ),
+        ...catalogCourseExtendedWhere(
+            (filter ?? []).filter(
+                (expression) => expression.path[0] === "prerequisites"
+            )
+        )
+    ];
 }
 
 export type CatalogCourseService = {
@@ -86,24 +99,42 @@ export function createCatalogCourseService({
     return {
         async list(query) {
             const pagination = resolvePagination(query, unpaginatedByDefault);
-            const filterWhere = catalogCourseFilterWhere(query.filter);
-            const where: MyPrisma.CatalogCourseWhereInput =
-                filterWhere.length > 0 ? { AND: filterWhere } : {};
-            const total = await prisma.catalogCourse.count({ where });
-            const courses = await prisma.catalogCourse.findMany({
-                ...prismaPaginationParams(pagination),
-                ...catalogCourseEntity.selection,
-                where,
-                orderBy: compileSort(
-                    resolveSort(query.sort, catalogCourseSort),
-                    catalogCourseOrderBy
+            if (
+                (query.filter ?? []).some(
+                    (expression) =>
+                        expression.operator === "contains" &&
+                        ["name", "syllabus", "bibliography"].includes(
+                            expression.path[0]
+                        )
                 )
-            });
-            return {
-                items: courses.map(catalogCourseEntity.build),
-                total,
-                pagination
-            };
+            )
+                return listCatalogCoursesWithTextFilters(prisma, query);
+            return prisma.$transaction(
+                async (tx) => {
+                    const filterWhere = catalogCourseFilterWhere(query.filter);
+                    const where: MyPrisma.CatalogCourseWhereInput =
+                        filterWhere.length > 0 ? { AND: filterWhere } : {};
+                    const total = await tx.catalogCourse.count({ where });
+                    const courses = await tx.catalogCourse.findMany({
+                        ...prismaPaginationParams(pagination),
+                        ...catalogCourseEntity.selection,
+                        where,
+                        orderBy: compileSort(
+                            resolveSort(query.sort, catalogCourseSort),
+                            catalogCourseOrderBy
+                        )
+                    });
+                    return {
+                        items: courses.map(catalogCourseEntity.build),
+                        total,
+                        pagination
+                    };
+                },
+                {
+                    isolationLevel:
+                        MyPrisma.TransactionIsolationLevel.RepeatableRead
+                }
+            );
         },
         async getById(id) {
             const course = await prisma.catalogCourse.findUnique({

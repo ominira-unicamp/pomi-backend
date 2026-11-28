@@ -1,9 +1,9 @@
 import { createDatabaseClient, MyPrisma } from "@pomi/db";
 import { randomInt, randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
-import IO from "../src/modules/academic/course/Course.contract.js";
-import { courseSqlWhere } from "../src/modules/academic/course/Course.query.js";
-import { createCourseService } from "../src/modules/academic/course/Course.service.js";
+import IO from "../src/modules/catalog/catalog-course/CatalogCourse.contract.js";
+import { catalogCourseSqlWhere } from "../src/modules/catalog/catalog-course/CatalogCourse.query.js";
+import { createCatalogCourseService } from "../src/modules/catalog/catalog-course/CatalogCourse.service.js";
 
 const url = process.env.POMI_DATA_TEST_DATABASE_URL;
 if (!url || !/_test$/.test(new URL(url).pathname))
@@ -11,7 +11,7 @@ if (!url || !/_test$/.test(new URL(url).pathname))
         "Use POMI_DATA_TEST_DATABASE_URL com banco terminado em _test."
     );
 const prisma = createDatabaseClient(url);
-const service = createCourseService({ prisma });
+const service = createCatalogCourseService({ prisma });
 const prefix = `BENCH${randomUUID()}`;
 const unit = await prisma.unit.create({ data: { code: prefix, name: prefix } });
 const catalogIds: number[] = [];
@@ -69,46 +69,48 @@ try {
     await prisma.$executeRaw`ANALYZE data."CatalogCoursePrerequisiteGroup"`;
     await prisma.$executeRaw`ANALYZE data."CatalogCoursePrerequisiteItem"`;
     const cases = [
-        { label: "legacy-page", filter: { unit: { id: String(unit.id) } } },
+        {
+            label: "all-catalogs-page",
+            filter: { unit: { id: String(unit.id) } }
+        },
         {
             label: "catalog-page",
             filter: {
                 unit: { id: String(unit.id) },
-                latestCatalogCourse: { isNull: "false" }
+                catalogId: String(catalogIds[2])
             }
         },
         {
             label: "text-short",
             filter: {
                 unit: { id: String(unit.id) },
-                latestCatalogCourse: { syllabus: { contains: "co" } }
+                catalogId: String(catalogIds[2]),
+                syllabus: { contains: "co" }
             }
         },
         {
             label: "text-selective",
             filter: {
                 unit: { id: String(unit.id) },
-                latestCatalogCourse: {
-                    syllabus: { contains: "inteligencia artificial" }
-                }
+                catalogId: String(catalogIds[2]),
+                syllabus: { contains: "inteligencia artificial" }
             }
         },
         {
             label: "text-and-prerequisite",
             filter: {
                 unit: { id: String(unit.id) },
-                latestCatalogCourse: {
-                    syllabus: { contains: "inteligencia artificial" },
-                    prerequisites: {
-                        some: [
-                            {
-                                course: {
-                                    courseId: String(courses[0].id),
-                                    fulfillment: "FULL"
-                                }
+                catalogId: String(catalogIds[2]),
+                syllabus: { contains: "inteligencia artificial" },
+                prerequisites: {
+                    some: [
+                        {
+                            course: {
+                                courseId: String(courses[0].id),
+                                fulfillment: "FULL"
                             }
-                        ]
-                    }
+                        }
+                    ]
                 }
             }
         }
@@ -140,9 +142,11 @@ try {
             const plan = await prisma.$queryRaw<
                 Array<{ "QUERY PLAN": string }>
             >(MyPrisma.sql`EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT)
-                SELECT count(*) FROM data."Course" c LEFT JOIN data."Unit" u ON u."id" = c."unitId"
-                LEFT JOIN LATERAL (SELECT cc.*, cat."year" AS "catalogYear" FROM data."CatalogCourse" cc JOIN data."Catalog" cat ON cat."id" = cc."catalogId" WHERE cc."courseId" = c."id" ORDER BY cat."year" DESC LIMIT 1) lc ON TRUE
-                WHERE ${courseSqlWhere(query.filter!)}`);
+                SELECT count(*) FROM data."CatalogCourse" lc
+                JOIN data."Catalog" cat ON cat."id" = lc."catalogId"
+                JOIN data."Course" c ON c."id" = lc."courseId"
+                LEFT JOIN data."Unit" u ON u."id" = c."unitId"
+                WHERE ${catalogCourseSqlWhere(query.filter!)}`);
             console.log(plan.map((row) => row["QUERY PLAN"]).join("\n"));
         }
     }

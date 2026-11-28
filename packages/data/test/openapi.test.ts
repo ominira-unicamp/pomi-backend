@@ -41,32 +41,20 @@ test("class contract exposes reservation programs instead of legacy codes", () =
     assert.equal(schema.required?.includes("reservationPrograms"), true);
 });
 
-test("Course exposes a required nullable CatalogCourse and explicit catalog filter capabilities", () => {
+test("Course omits catalog payload and CatalogCourse exposes catalog filters", () => {
     const document = generateDataOpenApiDocument();
     const schema = document.components?.schemas?.CourseEntity as {
         properties: Record<string, unknown>;
         required: string[];
     };
-    assert.ok(schema.required.includes("latestCatalogCourse"));
-    const field = schema.properties.latestCatalogCourse as {
-        type: string;
-        nullable: boolean;
-        properties: Record<string, unknown>;
-        required: string[];
-    };
-    const catalogCourse = document.components?.schemas?.CatalogCourseEntity as {
-        nullable?: boolean;
-        properties: Record<string, unknown>;
-        required: string[];
-    };
-    assert.equal(field.type, "object");
-    assert.equal(field.nullable, true);
-    assert.deepEqual(field.properties, catalogCourse.properties);
-    assert.deepEqual(field.required, catalogCourse.required);
-    assert.notEqual(catalogCourse.nullable, true);
-    const list = JSON.stringify(document.paths["/courses"]?.get?.parameters);
-    assert.equal(list.includes("latestCatalogCourse"), true);
-    const parameters = document.paths["/courses"]?.get
+    assert.equal("latestCatalogCourse" in schema.properties, false);
+    assert.equal(
+        JSON.stringify(document.paths["/courses"]?.get?.parameters).includes(
+            "latestCatalogCourse"
+        ),
+        false
+    );
+    const parameters = document.paths["/catalog-courses"]?.get
         ?.parameters as unknown as Array<Record<string, unknown>>;
     const filter = parameters.find((parameter) => parameter.name === "filter")!;
     const metadata = filter["x-pomi-filters"] as {
@@ -76,15 +64,14 @@ test("Course exposes a required nullable CatalogCourse and explicit catalog filt
     assert.ok(
         metadata.fields.some(
             (field) =>
-                field.path.join(".") === "latestCatalogCourse.syllabus" &&
+                field.path.join(".") === "syllabus" &&
                 field.operators.includes("contains")
         )
     );
     assert.ok(
         metadata.fields.some(
             (field) =>
-                field.path.join(".") ===
-                "latestCatalogCourse.prerequisites.some.*.course.courseId"
+                field.path.join(".") === "prerequisites.some.*.course.courseId"
         )
     );
     assert.equal(metadata.collections.sameItem, true);

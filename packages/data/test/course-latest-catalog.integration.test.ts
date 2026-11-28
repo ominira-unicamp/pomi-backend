@@ -1,6 +1,5 @@
 import IO from "#/modules/academic/course/Course.contract.js";
 import { createCourseService } from "#/modules/academic/course/Course.service.js";
-import catalogCourseEntity from "#/modules/catalog/catalog-course/CatalogCourse.entity.js";
 import { createDatabaseClient } from "@pomi/db";
 import assert from "node:assert/strict";
 import { randomInt, randomUUID } from "node:crypto";
@@ -9,7 +8,7 @@ import test from "node:test";
 const databaseUrl = process.env.POMI_DATA_TEST_DATABASE_URL;
 
 test(
-    "selects the latest catalog per course on PostgreSQL independently of filters and pagination",
+    "omits catalog payloads while preserving historical course filters and pagination",
     { skip: !databaseUrl },
     async () => {
         assert.match(new URL(databaseUrl!).pathname, /_test$/);
@@ -59,7 +58,7 @@ test(
                     }
                 ]
             });
-            const latestCourse = await prisma.catalogCourse.create({
+            await prisma.catalogCourse.create({
                 data: {
                     catalogId: latest.id,
                     courseId,
@@ -88,54 +87,26 @@ test(
                             }
                         }
                     }
-                },
-                ...catalogCourseEntity.selection
+                }
             });
-            const expected = catalogCourseEntity.build(latestCourse);
             const detail = await service.getById(courseId);
             assert.ok(detail.isOk());
             if (!detail.isOk()) return;
             assert.equal(detail.value.name, "Global A");
             assert.equal(detail.value.unitCode, null);
-            assert.deepEqual(detail.value.latestCatalogCourse, expected);
-            assert.equal(expected.catalogYear, year + 1);
-            assert.equal(expected.syllabus, "Latest syllabus");
-            assert.equal(expected.workload.classroomHours, 60);
-            assert.equal(expected.workload.practicalHours, null);
-            assert.equal(expected.coordinator, null);
-            assert.deepEqual(expected.prerequisites, {
-                any: [
-                    {
-                        all: [
-                            {
-                                type: "COURSE",
-                                course: {
-                                    courseId: historicalId,
-                                    fulfillment: "FULL"
-                                }
-                            },
-                            {
-                                type: "SPECIAL_REQUIREMENT",
-                                specialRequirement: {
-                                    type: "AUTHORIZATION"
-                                }
-                            }
-                        ]
-                    }
-                ]
-            });
+            assert.deepEqual("latestCatalogCourse" in detail.value, false);
             IO.schema.parse(detail.value);
             const historical = await service.getById(historicalId);
             assert.ok(historical.isOk());
             if (historical.isOk())
-                assert.equal(
-                    historical.value.latestCatalogCourse?.catalogYear,
-                    year
-                );
+                assert.equal("latestCatalogCourse" in historical.value, false);
             const withoutCatalog = await service.getById(withoutCatalogId);
             assert.ok(withoutCatalog.isOk());
             if (withoutCatalog.isOk())
-                assert.equal(withoutCatalog.value.latestCatalogCourse, null);
+                assert.equal(
+                    "latestCatalogCourse" in withoutCatalog.value,
+                    false
+                );
 
             const query = IO.list.request.parse({
                 query: {
@@ -168,7 +139,7 @@ test(
             });
             assert.equal(all.total, 3);
             assert.equal(all.items.length, 3);
-            assert.equal(all.items[2]?.latestCatalogCourse, null);
+            assert.equal("latestCatalogCourse" in all.items[2], false);
         } finally {
             await prisma.catalog.deleteMany({
                 where: { id: { in: catalogIds } }

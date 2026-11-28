@@ -3,7 +3,7 @@ import courseEntity from "#/modules/academic/course/Course.entity.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-test("always exposes latestCatalogCourse and strips persistence relations", () => {
+test("omits catalog relations from course responses and selections", () => {
     const course = courseEntity.build({
         id: 10,
         code: "MC102",
@@ -11,7 +11,6 @@ test("always exposes latestCatalogCourse and strips persistence relations", () =
         credits: 6,
         unitId: 1,
         unit: { code: "IC" },
-        catalogCourses: [],
         containment: null
     });
 
@@ -23,23 +22,22 @@ test("always exposes latestCatalogCourse and strips persistence relations", () =
         prefix: "MC",
         unitId: 1,
         unitCode: "IC",
-        latestCatalogCourse: null,
         containedIn: []
     });
     assert.equal(IO.schema.safeParse(course).success, true);
-    const { latestCatalogCourse: _latest, ...withoutLatest } = course;
-    assert.equal(IO.schema.safeParse(withoutLatest).success, false);
+    assert.equal("catalogCourses" in courseEntity.selection.include, false);
+    assert.equal("latestCatalogCourse" in course, false);
     assert.equal(
         IO.schema.safeParse({ ...course, latestCatalogCourse: {} }).success,
         false
     );
 });
 
-test("accepts filters on latestCatalogCourse without changing its response schema", () => {
+test("rejects removed latestCatalogCourse filters", () => {
     assert.equal(
         IO.list.request.safeParse({
             query: { filter: { latestCatalogCourse: { catalogYear: 2026 } } }
         }).success,
-        true
+        false
     );
 });

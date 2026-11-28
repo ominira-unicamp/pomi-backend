@@ -1,5 +1,8 @@
-import IO, { coursePaths } from "#/modules/academic/course/Course.contract.js";
-import { courseSqlWhere } from "#/modules/academic/course/Course.query.js";
+import IO, {
+    catalogCoursePaths
+} from "#/modules/catalog/catalog-course/CatalogCourse.contract.js";
+import { catalogCourseSqlWhere } from "#/modules/catalog/catalog-course/CatalogCourse.query.js";
+import { catalogCourseExtendedWhere } from "#/modules/catalog/catalog-course/CatalogCourse.where.js";
 import { parseStructuredQuery } from "@pomi/api-core";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -9,79 +12,98 @@ const parse = (filter: unknown) =>
 
 test("normalizes scalar catalog filters and preserves false, zero and literal text", () => {
     const query = parse({
-        latestCatalogCourse: {
-            finalExam: { eq: "false" },
-            workload: { laboratoryHours: { gte: "0", isNull: "false" } },
-            syllabus: { contains: " computação%_ " }
-        }
+        finalExam: { eq: "false" },
+        workload: { laboratoryHours: { gte: "0", isNull: "false" } },
+        syllabus: { contains: " computação%_ " }
     });
     assert.deepEqual(query.filter, [
         {
-            path: ["latestCatalogCourse", "finalExam"],
+            path: ["finalExam"],
             operator: "eq",
             values: ["false"]
         },
         {
-            path: ["latestCatalogCourse", "workload", "laboratoryHours"],
+            path: ["workload", "laboratoryHours"],
             operator: "gte",
             values: [0]
         },
         {
-            path: ["latestCatalogCourse", "workload", "laboratoryHours"],
+            path: ["workload", "laboratoryHours"],
             operator: "isNull",
             values: ["false"]
         },
         {
-            path: ["latestCatalogCourse", "syllabus"],
+            path: ["syllabus"],
             operator: "contains",
             values: ["computação%_"]
         }
     ]);
-    const sql = courseSqlWhere(query.filter!);
-    assert.ok(sql.values.includes(false));
-    assert.ok(sql.values.includes("computação%_"));
-    assert.ok(!sql.text.includes("computação"));
+    const text = catalogCourseSqlWhere(
+        query.filter!.filter((expression) => expression.operator === "contains")
+    );
+    assert.ok(text.values.includes("computação%_"));
+    assert.ok(!text.text.includes("computação"));
+    assert.deepEqual(
+        catalogCourseExtendedWhere(
+            query.filter!.filter(
+                (expression) => expression.operator !== "contains"
+            )
+        ),
+        [
+            { finalExam: { equals: false } },
+            { laboratoryHours: { gte: 0 } },
+            { laboratoryHours: { not: null } }
+        ]
+    );
 });
 
 test("keeps predicate conditions together and excludes the matching item rather than different items", () => {
     const query = parse({
-        latestCatalogCourse: {
-            prerequisites: {
-                some: [
-                    { course: { courseCode: "MC102", fulfillment: "FULL" } },
-                    {
-                        specialRequirement: {
-                            type: "PROGRESSION_COEFFICIENT",
-                            progressionCoefficient: { value: { gte: "50" } }
-                        }
+        prerequisites: {
+            some: [
+                { course: { courseCode: "MC102", fulfillment: "FULL" } },
+                {
+                    specialRequirement: {
+                        type: "PROGRESSION_COEFFICIENT",
+                        progressionCoefficient: { value: { gte: "50" } }
                     }
-                ],
-                none: [{ course: { courseId: { in: ["1", "2"] } } }]
+                }
+            ],
+            none: [{ course: { courseId: { in: ["1", "2"] } } }]
+        }
+    });
+    const where = catalogCourseExtendedWhere(query.filter!);
+    assert.equal(where.length, 3);
+    assert.deepEqual(where[0], {
+        prerequisites: {
+            some: {
+                items: {
+                    some: {
+                        AND: [
+                            { course: { code: { equals: "MC102" } } },
+                            { fulfillment: { equals: "FULL" } },
+                            {
+                                fulfillment: { not: null },
+                                specialRequirementType: null
+                            }
+                        ]
+                    }
+                }
             }
         }
     });
-    const sql = courseSqlWhere(query.filter!);
-    assert.equal((sql.text.match(/EXISTS \(/g) ?? []).length, 3);
-    assert.equal((sql.text.match(/NOT EXISTS/g) ?? []).length, 1);
-    assert.deepEqual(sql.values, [
-        "MC102",
-        "FULL",
-        "PROGRESSION_COEFFICIENT",
-        50,
-        1,
-        2
-    ]);
-    const path = coursePaths.list(query);
+    assert.ok("none" in where[2].prerequisites!);
+    const path = catalogCoursePaths.list(query);
     const url = new URL(path, "https://example.test");
     assert.equal(
         url.searchParams.get(
-            "filter[latestCatalogCourse][prerequisites][some][0][course][courseCode]"
+            "filter[prerequisites][some][0][course][courseCode]"
         ),
         "MC102"
     );
     assert.deepEqual(
         url.searchParams.getAll(
-            "filter[latestCatalogCourse][prerequisites][none][0][course][courseId][in]"
+            "filter[prerequisites][none][0][course][courseId][in]"
         ),
         ["1", "2"]
     );
@@ -96,6 +118,9 @@ test("keeps predicate conditions together and excludes the matching item rather 
 test("rejects invalid variants, empty collections, sparse indices and invalid scalar values", () => {
     for (const latestCatalogCourse of [
         {},
+        { isNull: true },
+        { latestCatalogCourse: { catalogYear: 2026 } },
+        { coordinator: { id: 1 } },
         { syllabus: { contains: " " } },
         { finalExam: "yes" },
         { minimumAttendancePercent: { gt: "101" } },
@@ -151,7 +176,7 @@ test("rejects invalid variants, empty collections, sparse indices and invalid sc
     ])
         assert.equal(
             IO.list.request.safeParse({
-                query: { filter: { latestCatalogCourse } }
+                query: { filter: latestCatalogCourse }
             }).success,
             false,
             JSON.stringify(latestCatalogCourse)
@@ -164,11 +189,9 @@ test("enforces total expression and predicate limits", () => {
         IO.list.request.safeParse({
             query: {
                 filter: {
-                    latestCatalogCourse: {
-                        prerequisites: {
-                            some: Array(20).fill(course),
-                            none: [course]
-                        }
+                    prerequisites: {
+                        some: Array(20).fill(course),
+                        none: [course]
                     }
                 }
             }
@@ -179,9 +202,7 @@ test("enforces total expression and predicate limits", () => {
         IO.list.request.safeParse({
             query: {
                 filter: {
-                    latestCatalogCourse: {
-                        catalogYear: { in: Array(101).fill("2025") }
-                    }
+                    catalogYear: { in: Array(101).fill("2025") }
                 }
             }
         }).success,
@@ -191,7 +212,7 @@ test("enforces total expression and predicate limits", () => {
 
 test("accepts a single membership value on the wire and preserves indexed groups", () => {
     const query = parseStructuredQuery(
-        "filter[latestCatalogCourse][prerequisites][some][0][course][courseCode][in]=MC102&filter[latestCatalogCourse][catalogYear][notIn]=2025"
+        "filter[prerequisites][some][0][course][courseCode][in]=MC102&filter[catalogYear][notIn]=2025"
     );
     const parsed = IO.list.request.parse({ query }).query;
     assert.deepEqual(
@@ -205,7 +226,7 @@ test("accepts a single membership value on the wire and preserves indexed groups
         [2025]
     );
     const sparse = parseStructuredQuery(
-        "filter[latestCatalogCourse][prerequisites][some][1][course][courseCode]=MC102"
+        "filter[prerequisites][some][1][course][courseCode]=MC102"
     );
     assert.equal(IO.list.request.safeParse({ query: sparse }).success, false);
 });

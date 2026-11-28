@@ -1,5 +1,5 @@
-import IO from "#/modules/academic/course/Course.contract.js";
-import { createCourseService } from "#/modules/academic/course/Course.service.js";
+import IO from "#/modules/catalog/catalog-course/CatalogCourse.contract.js";
+import { createCatalogCourseService } from "#/modules/catalog/catalog-course/CatalogCourse.service.js";
 import { createDatabaseClient } from "@pomi/db";
 import assert from "node:assert/strict";
 import { randomInt, randomUUID } from "node:crypto";
@@ -7,12 +7,12 @@ import test from "node:test";
 
 const databaseUrl = process.env.POMI_DATA_TEST_DATABASE_URL;
 test(
-    "filters the latest catalog on PostgreSQL with correlated variants, negatives, accents and pagination",
+    "filters catalog courses on PostgreSQL with correlated variants, negatives, accents and pagination",
     { skip: !databaseUrl },
     async () => {
         assert.match(new URL(databaseUrl!).pathname, /_test$/);
         const prisma = createDatabaseClient(databaseUrl!);
-        const service = createCourseService({ prisma });
+        const service = createCatalogCourseService({ prisma });
         const prefix = `FILTER${randomUUID()}`;
         const year = randomInt(10000, 1000000);
         const courseIds: number[] = [];
@@ -101,9 +101,9 @@ test(
             });
             await prisma.catalogCourse.create({
                 data: {
-                    catalogId: catalogIds[0],
+                    catalogId: catalogIds[1],
                     courseId: d,
-                    name: "Older only",
+                    name: "Other course",
                     finalExam: false
                 }
             });
@@ -115,7 +115,7 @@ test(
             tagId = category.tags[0].id;
             await prisma.courseTag.create({ data: { courseId: c, tagId } });
             const list = async (
-                latestCatalogCourse: unknown,
+                catalogFilter: unknown,
                 extra: Record<string, unknown> = {},
                 pagination: Record<string, unknown> = {}
             ) =>
@@ -123,27 +123,55 @@ test(
                     IO.list.request.parse({
                         query: {
                             filter: {
-                                code: { in: codes },
+                                catalogId: String(catalogIds[1]),
+                                courseCode: { in: codes },
                                 ...extra,
-                                latestCatalogCourse
+                                ...(catalogFilter as Record<string, unknown>)
                             },
                             ...pagination
                         }
                     }).query
                 );
-            const found = async (filter: unknown, extra = {}) =>
-                (await list(filter, extra)).items.map((item) => item.id);
-            assert.deepEqual(await found({ isNull: "true" }), [courseIds[4]]);
-            assert.deepEqual(await found({ isNull: "false" }), [c, d]);
+            const found = async (filter: unknown, extra = {}) => {
+                const result = (await list(filter, extra)).items.map(
+                    (item) => item.courseId
+                );
+                const fields = filter as Record<string, unknown>;
+                if (
+                    !("name" in fields) &&
+                    !("syllabus" in fields) &&
+                    !("bibliography" in fields)
+                ) {
+                    const withText = await list(
+                        { ...fields, name: { contains: "o" } },
+                        extra
+                    );
+                    assert.deepEqual(
+                        withText.items.map((item) => item.courseId),
+                        result
+                    );
+                }
+                return result;
+            };
+            assert.deepEqual(await found({ catalogYear: String(year + 1) }), [
+                c,
+                d
+            ]);
             assert.deepEqual(await found({ finalExam: "false" }), [d]);
             assert.deepEqual(
                 await found(
                     { finalExam: "true" },
-                    { catalogYear: String(year) }
+                    { catalogId: String(catalogIds[1]) }
                 ),
                 [c]
             );
-            assert.deepEqual(await found({ catalogYear: String(year) }), [d]);
+            assert.deepEqual(
+                await found(
+                    { catalogYear: String(year) },
+                    { catalogId: String(catalogIds[0]) }
+                ),
+                [c]
+            );
             assert.deepEqual(
                 await found({
                     syllabus: { contains: "INTELIGENCIA ARTIFICIAL" }
@@ -194,7 +222,7 @@ test(
                 [c]
             );
             assert.deepEqual(
-                await found({ coordinator: { id: { isNull: "true" } } }),
+                await found({ coordinatorId: { isNull: "true" } }),
                 [c, d]
             );
             assert.deepEqual(await found({ hasPrerequisites: "true" }), [c]);
@@ -304,55 +332,61 @@ test(
                 ),
                 [c]
             );
+            const historicalAndCurrent = await list(
+                {},
+                { catalogId: { in: catalogIds.map(String) } }
+            );
+            assert.equal(historicalAndCurrent.total, 3);
             assert.deepEqual(
-                await found(
-                    { isNull: "false" },
-                    { tagId: String(tagId), credits: { gte: "5" } }
-                ),
-                [c]
+                historicalAndCurrent.items.map((item) => [
+                    item.courseId,
+                    item.catalogId
+                ]),
+                [
+                    [c, catalogIds[1]],
+                    [d, catalogIds[1]],
+                    [c, catalogIds[0]]
+                ]
             );
-            const filters = {
-                code: { in: codes },
-                credits: { gte: "4" },
-                catalogYear: String(year)
-            };
-            const legacy = await service.list(
-                IO.list.request.parse({ query: { filter: filters } }).query
+            const textPage = await list(
+                { name: { contains: "o" } },
+                {},
+                { page: 2, pageSize: 1 }
             );
-            const extended = await list(
-                { isNull: "false" },
-                { catalogYear: String(year), credits: { gte: "4" } }
+            assert.equal(textPage.total, 2);
+            assert.deepEqual(
+                textPage.items.map((item) => item.courseId),
+                [d]
             );
-            assert.deepEqual(extended, legacy);
             const page1 = await list(
-                { isNull: "false" },
+                { catalogYear: String(year + 1) },
                 {},
                 { page: 1, pageSize: 1 }
             );
             const page2 = await list(
-                { isNull: "false" },
+                { catalogYear: String(year + 1) },
                 {},
                 { page: 2, pageSize: 1 }
             );
             assert.equal(page1.total, 2);
             assert.equal(page2.total, 2);
             assert.deepEqual(
-                [...page1.items, ...page2.items].map((item) => item.id),
+                [...page1.items, ...page2.items].map((item) => item.courseId),
                 [c, d]
             );
             const descending = await service.list(
                 IO.list.request.parse({
                     query: {
                         filter: {
-                            code: { in: codes },
-                            latestCatalogCourse: { isNull: "false" }
+                            courseCode: { in: codes },
+                            catalogId: String(catalogIds[1])
                         },
                         sort: "code:desc"
                     }
                 }).query
             );
             assert.deepEqual(
-                descending.items.map((item) => item.id),
+                descending.items.map((item) => item.courseId),
                 [d, c]
             );
         } finally {

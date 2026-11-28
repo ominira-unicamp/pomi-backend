@@ -4,12 +4,9 @@ import { extendZodWithOpenApi } from "@asteasolutions/zod-to-openapi";
 import {
     createPaginationQuerySchema,
     defineSort,
-    equalityOperators,
-    filterDefinition,
     getPaginatedSchema,
     pathParam,
     pathSeg,
-    resourceFilterSchema,
     resourceSortSchema,
     serializeQueryParams,
     SpecBuilder,
@@ -18,6 +15,8 @@ import {
     type FilterValue
 } from "@pomi/api-core";
 import z from "zod";
+import { catalogCourseFilterSchema } from "./CatalogCourse.filters.js";
+export type { LegacyCatalogCourseFilterName as CatalogCourseFilterName } from "./CatalogCourse.filters.js";
 
 extendZodWithOpenApi(z);
 
@@ -203,28 +202,6 @@ const prerequisiteItem = z
 export type CatalogCourseFilterValue = FilterValue;
 export type CatalogCourseFilter = Filter;
 
-const catalogCourseFilterDefinitions = {
-    "catalogId": filterDefinition.id(),
-    "catalogYear": filterDefinition.integer(),
-    "courseId": filterDefinition.id(),
-    "courseCode": filterDefinition.code({ nonEmpty: false }),
-    "unit.id": filterDefinition.id(),
-    "unit.code": filterDefinition.code({
-        nonEmpty: false,
-        operators: equalityOperators
-    }),
-    "coordinatorId": filterDefinition.id(),
-    "offeringPeriod": filterDefinition.enum(offeringPeriodValues)
-};
-export type CatalogCourseFilterName =
-    keyof typeof catalogCourseFilterDefinitions;
-
-const catalogCourseFilter = resourceFilterSchema(
-    catalogCourseFilterDefinitions,
-    "catalog courses",
-    "Structured catalog course filters. Use bracket notation such as filter[unit][code]=IC."
-);
-
 export const catalogCourseSort = defineSort({
     resourceName: "catalog courses",
     sortableFields: ["catalogYear", "code", "name", "credits"] as const,
@@ -293,7 +270,7 @@ const catalogCourseEntity = z
     });
 
 const listQuery = createPaginationQuerySchema(unpaginatedByDefault, {
-    filter: catalogCourseFilter.optional(),
+    filter: catalogCourseFilterSchema.optional(),
     sort: resourceSortSchema(catalogCourseSort).optional()
 })
     .strict()

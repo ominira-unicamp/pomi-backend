@@ -1,6 +1,5 @@
 import { OutputBuilder } from "#/BuildHandler.js";
 import { policies } from "#/auth.js";
-import catalogCourseIO from "#/modules/catalog/catalog-course/CatalogCourse.contract.js";
 import { extendZodWithOpenApi } from "@asteasolutions/zod-to-openapi";
 import {
     createPaginationQuerySchema,
@@ -47,6 +46,7 @@ const courses = defineResource({
 const containmentMember = z
     .object({
         courseId: z.number().int().positive(),
+        courseCode: z.string().min(1),
         prerequisiteOnly: z.boolean().openapi({
             description:
                 "Indica relação restrita ao cumprimento de pré-requisitos. Ausência dessa restrição não comprova equivalência acadêmica."
@@ -106,15 +106,7 @@ const courseEntity = z
         containedIn: z.array(containmentAlternative).openapi({
             description:
                 "Alternativas de conjuntos de disciplinas que contêm o conteúdo da disciplina consultada. Basta uma alternativa (OU), cujos membros são considerados conjuntamente (E). A ordem não tem significado acadêmico. Lista vazia indica ausência de continência cadastrada; não comprova ausência na fonte nem vigência para um catálogo específico."
-        }),
-        latestCatalogCourse: z
-            .object(catalogCourseIO.schema.shape)
-            .strict()
-            .nullable()
-            .openapi({
-                description:
-                    "Representação da disciplina no catálogo de maior ano associado a ela, ou null quando não há catálogo associado. Independe do filtro catalogYear e não indica vigência ou oferta atual."
-            })
+        })
     })
     .strict()
     .openapi("CourseEntity", {

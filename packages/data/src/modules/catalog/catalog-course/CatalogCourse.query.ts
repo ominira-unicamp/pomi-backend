@@ -5,27 +5,30 @@ import {
     type FilterExpression
 } from "@pomi/api-core";
 import { MyPrisma, type PrismaClient } from "@pomi/db";
-import {
-    coursePagination,
-    courseSort,
+import IO, {
+    catalogCourseSort,
     type ListQueryParams
-} from "./Course.contract.js";
-import courseEntity from "./Course.entity.js";
-import { courseWorkloadFields } from "./Course.filters.js";
-
+} from "./CatalogCourse.contract.js";
+import catalogCourseEntity from "./CatalogCourse.entity.js";
+import { courseWorkloadFields } from "./CatalogCourse.filters.js";
 const sql = MyPrisma.sql;
+const column = (value: string) => MyPrisma.raw(value);
 const joinAnd = (conditions: MyPrisma.Sql[]) =>
     conditions.length
         ? sql`(${MyPrisma.join(conditions, " AND ")})`
         : sql`TRUE`;
-const column = (value: string) => MyPrisma.raw(value);
-const latestColumns: Record<string, MyPrisma.Sql> = {
-    "catalogYear": column('lc."catalogYear"'),
+const columns: Record<string, MyPrisma.Sql> = {
+    "catalogId": column('lc."catalogId"'),
+    "catalogYear": column('cat."year"'),
+    "courseId": column('lc."courseId"'),
+    "courseCode": column('c."code"'),
+    "unit.id": column('c."unitId"'),
+    "unit.code": column('u."code"'),
+    "coordinatorId": column('lc."coordinatorId"'),
     "offeringPeriod": column('lc."offeringPeriod"::text'),
     "evaluation": column('lc."evaluation"::text'),
     "finalExam": column('lc."finalExam"'),
     "minimumAttendancePercent": column('lc."minimumAttendancePercent"'),
-    "coordinator.id": column('lc."coordinatorId"'),
     "name": column('lc."name"'),
     "syllabus": column('lc."syllabus"'),
     "bibliography": column('lc."bibliography"'),
@@ -36,20 +39,6 @@ const latestColumns: Record<string, MyPrisma.Sql> = {
         ])
     )
 };
-const rootColumns: Record<string, MyPrisma.Sql> = {
-    "code": column('c."code"'),
-    "credits": column('c."credits"'),
-    "unit.id": column('u."id"'),
-    "unit.code": column('u."code"')
-};
-const sortColumns: Record<string, MyPrisma.Sql> = {
-    code: column('c."code"'),
-    name: column('c."name"'),
-    credits: column('c."credits"'),
-    unitCode: column('u."code"'),
-    id: column('c."id"')
-};
-
 function comparison(
     target: MyPrisma.Sql,
     expression: FilterExpression
@@ -90,7 +79,7 @@ function comparison(
 }
 
 function prerequisitePredicate(expressions: Filter): MyPrisma.Sql {
-    const course = expressions[0]?.path[4] === "course";
+    const course = expressions[0]?.path[3] === "course";
     const targets: Record<string, MyPrisma.Sql> = course
         ? {
               courseId: column('i."courseId"'),
@@ -104,7 +93,7 @@ function prerequisitePredicate(expressions: Filter): MyPrisma.Sql {
               )
           };
     const conditions = expressions.map((expression) => {
-        const key = expression.path.slice(5).join(".");
+        const key = expression.path.slice(4).join(".");
         const target = targets[key];
         if (!target) throw new Error(`Unsupported prerequisite field: ${key}`);
         return comparison(target, expression);
@@ -120,77 +109,51 @@ function prerequisitePredicate(expressions: Filter): MyPrisma.Sql {
         LEFT JOIN data."Course" pc ON pc."id" = i."courseId"
         WHERE g."catalogCourseId" = lc."id" AND ${joinAnd(conditions)}
     )`;
-    return expressions[0]?.path[2] === "none" ? sql`NOT ${exists}` : exists;
+    return expressions[0]?.path[1] === "none" ? sql`NOT ${exists}` : exists;
 }
 
-export function courseSqlWhere(filter: Filter): MyPrisma.Sql {
+export function catalogCourseSqlWhere(filter: Filter): MyPrisma.Sql {
     const conditions: MyPrisma.Sql[] = [];
     const predicates = new Map<string, Filter>();
     for (const expression of filter) {
-        const path = expression.path.join(".");
-        if (expression.path[0] !== "latestCatalogCourse") {
-            if (path === "catalogYear") {
-                conditions.push(
-                    sql`EXISTS (SELECT 1 FROM data."CatalogCourse" hc JOIN data."Catalog" h ON h."id" = hc."catalogId" WHERE hc."courseId" = c."id" AND ${comparison(column('h."year"'), expression)})`
-                );
-            } else if (path === "tagId") {
-                conditions.push(
-                    sql`EXISTS (SELECT 1 FROM app."CourseTag" ct WHERE ct."courseId" = c."id" AND ${comparison(column('ct."tagId"'), expression)})`
-                );
-            } else {
-                const target = rootColumns[path];
-                if (!target)
-                    throw new Error(`Unsupported course field: ${path}`);
-                conditions.push(comparison(target, expression));
-            }
-        } else if (expression.path[1] === "prerequisites") {
-            const key = expression.path.slice(0, 4).join(".");
-            const grouped = predicates.get(key) ?? [];
-            grouped.push(expression);
-            predicates.set(key, grouped);
-        } else if (expression.path.length === 1) {
-            conditions.push(comparison(column('lc."id"'), expression));
-        } else if (expression.path[1] === "hasPrerequisites") {
+        if (expression.path[0] === "prerequisites") {
+            const key = expression.path.slice(0, 3).join(".");
+            const group = predicates.get(key) ?? [];
+            group.push(expression);
+            predicates.set(key, group);
+        } else if (expression.path[0] === "hasPrerequisites") {
             const exists = sql`EXISTS (SELECT 1 FROM data."CatalogCoursePrerequisiteGroup" g JOIN data."CatalogCoursePrerequisiteItem" i ON i."groupId" = g."id" WHERE g."catalogCourseId" = lc."id")`;
             conditions.push(
-                sql`lc."id" IS NOT NULL`,
                 expression.values[0] === "true" ? exists : sql`NOT ${exists}`
             );
         } else {
-            const target = latestColumns[expression.path.slice(1).join(".")];
-            if (!target) throw new Error(`Unsupported catalog field: ${path}`);
-            conditions.push(
-                sql`lc."id" IS NOT NULL`,
-                comparison(target, expression)
-            );
+            const target = columns[expression.path.join(".")];
+            if (!target) throw new Error("Unsupported catalog course filter");
+            conditions.push(comparison(target, expression));
         }
     }
-    for (const expressions of predicates.values())
-        conditions.push(
-            sql`lc."id" IS NOT NULL`,
-            prerequisitePredicate(expressions)
-        );
+    conditions.push(...[...predicates.values()].map(prerequisitePredicate));
     return joinAnd(conditions);
 }
 
-export async function listCoursesWithCatalogFilters(
+export async function listCatalogCoursesWithTextFilters(
     prisma: PrismaClient,
     query: ListQueryParams
 ) {
-    const pagination = resolvePagination(query, coursePagination);
-    const where = courseSqlWhere(query.filter ?? []);
-    const from = sql`FROM data."Course" c
-        LEFT JOIN data."Unit" u ON u."id" = c."unitId"
-        LEFT JOIN LATERAL (
-            SELECT cc.*, cat."year" AS "catalogYear"
-            FROM data."CatalogCourse" cc JOIN data."Catalog" cat ON cat."id" = cc."catalogId"
-            WHERE cc."courseId" = c."id" ORDER BY cat."year" DESC LIMIT 1
-        ) lc ON TRUE WHERE ${where}`;
-    const ordering = resolveSort(query.sort, courseSort).map((term) => {
-        const target = sortColumns[term.field];
-        if (!target) throw new Error(`Unsupported course sort: ${term.field}`);
-        return sql`${target} ${term.direction === "asc" ? sql`ASC` : sql`DESC`}`;
-    });
+    const pagination = resolvePagination(query, IO.list.meta.pagination);
+    const where = catalogCourseSqlWhere(query.filter ?? []);
+    const from = sql`FROM data."CatalogCourse" lc JOIN data."Catalog" cat ON cat."id" = lc."catalogId" JOIN data."Course" c ON c."id" = lc."courseId" LEFT JOIN data."Unit" u ON u."id" = c."unitId" WHERE ${where}`;
+    const sortColumns: Record<string, MyPrisma.Sql> = {
+        catalogYear: column('cat."year"'),
+        code: column('c."code"'),
+        name: column('lc."name"'),
+        credits: column('c."credits"'),
+        id: column('lc."id"')
+    };
+    const ordering = resolveSort(query.sort, catalogCourseSort).map(
+        (term) =>
+            sql`${sortColumns[term.field]} ${term.direction === "asc" ? sql`ASC` : sql`DESC`}`
+    );
     const limit =
         pagination.mode === "all"
             ? sql``
@@ -201,25 +164,25 @@ export async function listCoursesWithCatalogFilters(
                 sql`SELECT count(*) AS total ${from}`
             );
             const ids = await tx.$queryRaw<Array<{ id: number }>>(
-                sql`SELECT c."id" ${from} ORDER BY ${MyPrisma.join(ordering)} ${limit}`
+                sql`SELECT lc."id" ${from} ORDER BY ${MyPrisma.join(ordering)} ${limit}`
             );
             const records = ids.length
-                ? await tx.course.findMany({
-                      ...courseEntity.selection,
+                ? await tx.catalogCourse.findMany({
+                      ...catalogCourseEntity.selection,
                       where: { id: { in: ids.map((item) => item.id) } }
                   })
                 : [];
-            const byId = new Map(records.map((item) => [item.id, item]));
+            const byId = new Map(records.map((record) => [record.id, record]));
             return {
-                total: Number(count?.total ?? 0),
+                total: Number(count.total),
                 pagination,
                 items: ids.map(({ id }) => {
                     const record = byId.get(id);
                     if (!record)
                         throw new Error(
-                            "Course disappeared during consistent read"
+                            "Catalog course disappeared during consistent read"
                         );
-                    return courseEntity.build(record);
+                    return catalogCourseEntity.build(record);
                 })
             };
         },

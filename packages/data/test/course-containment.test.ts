@@ -9,8 +9,7 @@ const base = {
     name: "Algoritmos",
     credits: 6,
     unitId: null,
-    unit: null,
-    catalogCourses: []
+    unit: null
 };
 
 test("Course expõe alternativas cumulativas e marcadores sem relações de persistência", () => {
@@ -18,11 +17,27 @@ test("Course expõe alternativas cumulativas e marcadores sem relações de pers
         ...base,
         containment: {
             groups: [
-                { members: [{ courseId: 103, prerequisiteOnly: true }] },
                 {
                     members: [
-                        { courseId: 102, prerequisiteOnly: false },
-                        { courseId: 101, prerequisiteOnly: false }
+                        {
+                            courseId: 103,
+                            course: { code: "MC103" },
+                            prerequisiteOnly: true
+                        }
+                    ]
+                },
+                {
+                    members: [
+                        {
+                            courseId: 102,
+                            course: { code: "MC102" },
+                            prerequisiteOnly: false
+                        },
+                        {
+                            courseId: 101,
+                            course: { code: "MC101" },
+                            prerequisiteOnly: false
+                        }
                     ]
                 }
             ]
@@ -31,11 +46,15 @@ test("Course expõe alternativas cumulativas e marcadores sem relações de pers
     assert.deepEqual(built.containedIn, [
         {
             all: [
-                { courseId: 101, prerequisiteOnly: false },
-                { courseId: 102, prerequisiteOnly: false }
+                { courseId: 101, courseCode: "MC101", prerequisiteOnly: false },
+                { courseId: 102, courseCode: "MC102", prerequisiteOnly: false }
             ]
         },
-        { all: [{ courseId: 103, prerequisiteOnly: true }] }
+        {
+            all: [
+                { courseId: 103, courseCode: "MC103", prerequisiteOnly: true }
+            ]
+        }
     ]);
     assert.equal("containment" in built, false);
     assert.ok(IO.schema.safeParse(built).success);
@@ -45,11 +64,27 @@ test("Course expõe alternativas cumulativas e marcadores sem relações de pers
             groups: [
                 {
                     members: [
-                        { courseId: 101, prerequisiteOnly: false },
-                        { courseId: 102, prerequisiteOnly: false }
+                        {
+                            courseId: 101,
+                            course: { code: "MC101" },
+                            prerequisiteOnly: false
+                        },
+                        {
+                            courseId: 102,
+                            course: { code: "MC102" },
+                            prerequisiteOnly: false
+                        }
                     ]
                 },
-                { members: [{ courseId: 103, prerequisiteOnly: true }] }
+                {
+                    members: [
+                        {
+                            courseId: 103,
+                            course: { code: "MC103" },
+                            prerequisiteOnly: true
+                        }
+                    ]
+                }
             ]
         }
     });
@@ -65,7 +100,9 @@ test("Course exige containedIn e representa ausência com array vazio", () => {
         null,
         [{}],
         [{ all: [] }],
-        [{ all: [{ courseId: 1 }] }]
+        [{ all: [{ courseId: 1 }] }],
+        [{ all: [{ courseId: 1, prerequisiteOnly: false }] }],
+        [{ all: [{ courseId: 1, courseCode: "", prerequisiteOnly: false }] }]
     ])
         assert.equal(
             IO.schema.safeParse({ ...built, containedIn }).success,
