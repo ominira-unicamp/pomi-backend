@@ -11,6 +11,7 @@ import {
     migrateAuthUsers
 } from "../src/authUserMigration.js";
 import { installContainmentAudit } from "../src/containmentAudit.js";
+import { installDataRevisions } from "../src/dataRevisions.js";
 import {
     canonicalIdentity,
     canonicalIdentityInclude
@@ -217,7 +218,15 @@ try {
         include: canonicalIdentityInclude
     }))
         canonicalIdentity(identity);
-    const beforeCleanup = await inspectIdentityCleanup(prisma);
+    const beforeCleanup = await inspectIdentityCleanup(prisma, [
+        "DataRevisionState",
+        "DataResourceRevision",
+        "DataResourceVerification",
+        "DataResourcePublication",
+        "DataResourcePublicationHead",
+        "DataPublicationBatch",
+        "DataPublicationBatchScope"
+    ]);
     if (cleanup!.pending) {
         await deployThrough("20261111021511_expand_user_capabilities");
         console.log(
@@ -229,7 +238,16 @@ try {
     }
     deploy();
     await installContainmentAudit(prisma);
-    const afterCleanup = await inspectIdentityCleanup(prisma);
+    await installDataRevisions(prisma);
+    const afterCleanup = await inspectIdentityCleanup(prisma, [
+        "DataRevisionState",
+        "DataResourceRevision",
+        "DataResourceVerification",
+        "DataResourcePublication",
+        "DataResourcePublicationHead",
+        "DataPublicationBatch",
+        "DataPublicationBatchScope"
+    ]);
     if (beforeCleanup.digest !== afterCleanup.digest)
         throw new Error("Post-cleanup application preservation audit failed.");
     for (const identity of await prisma.authIdentity.findMany({

@@ -7,6 +7,7 @@ import {
 } from "@pomi/db";
 import { readFile } from "node:fs/promises";
 import { withAuditTransaction } from "../audit-context.js";
+import { mapWithConcurrency } from "../concurrency.js";
 import type { InjectionContext } from "./InjectionTypes.js";
 import { unwrapScrapeData } from "./scrape-input.js";
 
@@ -135,28 +136,6 @@ const dayOfWeekMap: Record<string, DayOfWeek> = {
     Sábado: DayOfWeek.SATURDAY,
     Domingo: DayOfWeek.SUNDAY
 };
-
-async function mapWithConcurrency<T, R>(
-    values: T[],
-    concurrency: number,
-    operation: (value: T) => Promise<R>
-) {
-    const results: R[] = new Array(values.length);
-    let next = 0;
-    await Promise.all(
-        Array.from(
-            { length: Math.min(concurrency, values.length) },
-            async () => {
-                while (next < values.length) {
-                    const index = next;
-                    next += 1;
-                    results[index] = await operation(values[index]);
-                }
-            }
-        )
-    );
-    return results;
-}
 
 export async function injectAcademicData(
     { prisma, inputPath, logger, auditContext }: InjectionContext,

@@ -3,6 +3,7 @@ import {
     withAuditTransaction,
     type InjectionAuditContext
 } from "../audit-context.js";
+import { mapWithConcurrency as runWithConcurrency } from "../concurrency.js";
 import type { InjectionContext } from "./InjectionTypes.js";
 import { legacyCourseCode, normalizeCourseCode } from "./course-code.js";
 import { unwrapScrapeData } from "./scrape-input.js";
@@ -164,26 +165,6 @@ async function importSuggestion(
             };
         },
         { timeout: transactionTimeout, maxWait: transactionMaxWait }
-    );
-}
-
-async function runWithConcurrency<T>(
-    tasks: T[],
-    concurrency: number,
-    operation: (task: T) => Promise<void>
-) {
-    let next = 0;
-    await Promise.all(
-        Array.from(
-            { length: Math.min(concurrency, tasks.length) },
-            async () => {
-                while (next < tasks.length) {
-                    const task = tasks[next];
-                    next += 1;
-                    await operation(task);
-                }
-            }
-        )
     );
 }
 

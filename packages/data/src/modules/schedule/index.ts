@@ -10,7 +10,10 @@ import studyPeriods from "#/modules/schedule/study-period/index.js";
 import { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 import { Router } from "express";
 
+import dataRevisions from "#/modules/data-revisions/DataRevisions.controller.js";
+
 const controllers: ModuleDefinition["controllers"] = [
+    dataRevisions,
     calendar,
     calendarEvent,
     calendarTag,

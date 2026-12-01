@@ -9,9 +9,11 @@ import {
     claimNextJob,
     createDatabaseClient,
     enqueueJob,
+    ensureDataPublicationBatch,
     finishJob,
     JobRequestTrigger,
-    JobRequestType
+    JobRequestType,
+    reconcileDataPublicationBatches
 } from "@pomi/db";
 import { Command } from "commander";
 import { spawn } from "node:child_process";
@@ -494,6 +496,33 @@ program.command("watch").action(async () => {
     );
     try {
         while (!controller.signal.aborted) {
+            try {
+                const started = Date.now();
+                const publication =
+                    await reconcileDataPublicationBatches(database);
+                if (publication.failedScopes.length)
+                    cliLogger.error(
+                        {
+                            event: "data.publication.failed",
+                            failedScopes: publication.failedScopes
+                        },
+                        "Escopos com falha permanecem pendentes; demais escopos foram processados"
+                    );
+                if (publication.completedBatches || publication.hashedScopes)
+                    cliLogger.info(
+                        {
+                            event: "data.publication.completed",
+                            durationMs: Date.now() - started,
+                            ...publication
+                        },
+                        "Publicações de dados processadas"
+                    );
+            } catch (error) {
+                cliLogger.error(
+                    { err: error, event: "data.publication.failed" },
+                    "Publicação pendente será repetida"
+                );
+            }
             const now = new Date();
             for (const workflow of config.workflows) {
                 const scheduledAt = nextWorkflowRun.get(workflow.name);
@@ -901,6 +930,8 @@ async function expandRootJob(
     injection: InjectionDefinition,
     rootJob: NonNullable<Awaited<ReturnType<typeof claimNextJob>>>
 ) {
+    if (rootJob.mode !== "obtain")
+        await ensureDataPublicationBatch(database, rootJob.id);
     const partitions = await discoverPartitions(
         config,
         injection,

@@ -11,3 +11,8 @@ export * from "./StudyPeriod.js";
 export * from "./userOwnershipBackfill.js";
 
 export * from "./authUserMigration.js";
+
+export * from "./dataRevisionHash.js";
+export * from "./dataRevisions.js";
+
+export * from "./dataPublications.js";

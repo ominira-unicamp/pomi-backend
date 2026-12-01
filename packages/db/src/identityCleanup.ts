@@ -13,13 +13,17 @@ export const userCapabilityNames = [
     "FEEDBACK_READ",
     "FEEDBACK_WRITE"
 ] as const;
-export async function inspectIdentityCleanup(db: Database) {
+export async function inspectIdentityCleanup(
+    db: Database,
+    excludedTables: ReadonlyArray<string> = []
+) {
     const tables = await db.$queryRaw<Array<{ tablename: string }>>`
         SELECT tablename FROM pg_tables WHERE schemaname='app' AND tablename <> '_prisma_migrations' ORDER BY tablename
     `;
     const hash = createHash("sha256");
     const counts: Record<string, number> = {};
     for (const { tablename } of tables) {
+        if (excludedTables.includes(tablename)) continue;
         const identifier = Prisma.raw(
             'app."' + tablename.replaceAll('"', '""') + '"'
         );

@@ -6,6 +6,7 @@ export type InjectionAuditContext = {
     injectionName: string;
     mode: "all" | "inject";
     jobId?: string;
+    publicationBatchId?: string;
     snapshotId?: string;
     creditsCorrectionPreviewSha256?: string;
     trigger?: "MANUAL" | "SCHEDULED";

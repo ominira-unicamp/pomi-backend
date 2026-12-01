@@ -17,7 +17,9 @@
         "migrate:deploy": "node --import tsx scripts/deploy-identities.ts",
         "migrate:status": "prisma migrate status --config prisma.config.ts",
         "auth:backfill-local": "tsx scripts/backfill-identities.ts",
-        "auth:backfill-user-ownership": "tsx scripts/backfill-user-ownership.ts"
+        "auth:backfill-user-ownership": "tsx scripts/backfill-user-ownership.ts",
+        "data:revisions": "node --import tsx scripts/data-revisions.ts",
+        "data:revisions:install": "node --import tsx scripts/install-data-revisions.ts"
     },
     "dependencies": {
         "@prisma/adapter-pg": "7.8.0",

@@ -7,6 +7,13 @@ export type DataTagMetadata = {
 };
 
 export const dataTagMetadata: Record<string, DataTagMetadata> = {
+    "data-revisions": {
+        displayName: "Revisões dos dados",
+        description: "Revisões públicas por recurso e escopo.",
+        singular: "revisão dos dados",
+        plural: "revisões dos dados",
+        group: "Estrutura acadêmica"
+    },
     "units": {
         displayName: "Unidades",
         description: "Unidades acadêmicas e administrativas da universidade.",

@@ -1945,3 +1945,90 @@ model ExchangeNoticeDeliveryRecipient {
   @@index([status, nextAttemptAt])
   @@schema("app")
 }
+
+model DataRevisionState {
+  publicationsInitialized Boolean @default(false)
+  id           Int    @id
+  datasetEpoch String @default(uuid()) @db.Uuid
+
+  @@schema("app")
+}
+
+model DataResourceRevision {
+  resource   String   @db.VarChar(40)
+  scopeId    Int
+  revision   BigInt   @default(1)
+  changedAt  DateTime @default(now())
+
+  @@id([resource, scopeId])
+  @@schema("app")
+}
+
+model DataResourceVerification {
+  id                    String   @id @default(uuid()) @db.Uuid
+  resource              String   @db.VarChar(40)
+  scopeId               Int
+  datasetEpoch          String   @db.Uuid
+  observedRevision      BigInt
+  representationVersion String
+  hashSchemaVersion     Int
+  contentHash           String
+  verifiedAt            DateTime @default(now())
+  result                String
+
+  @@index([resource, scopeId, verifiedAt])
+  @@schema("app")
+}
+
+model DataResourcePublication {
+  datasetEpoch String @db.Uuid
+  resource String @db.VarChar(40)
+  scopeId Int
+  revision BigInt
+  observedGeneration BigInt
+  contentHash String @db.VarChar(64)
+  hashSchemaVersion Int
+  representationVersion String
+  publishedAt DateTime @default(now())
+
+  @@id([datasetEpoch, resource, scopeId, revision])
+  @@schema("app")
+}
+
+model DataResourcePublicationHead {
+  resource String @db.VarChar(40)
+  scopeId Int
+  datasetEpoch String @db.Uuid
+  revision BigInt
+  processedGeneration BigInt
+  contentHash String @db.VarChar(64)
+  hashSchemaVersion Int
+  representationVersion String
+  publishedAt DateTime @default(now())
+
+  @@id([resource, scopeId])
+  @@schema("app")
+}
+
+model DataPublicationBatch {
+  id String @id @default(uuid()) @db.Uuid
+  rootJobId String? @unique
+  createdAt DateTime @default(now())
+  finishedAt DateTime?
+  publicationCompletedAt DateTime?
+  recoveredAt DateTime?
+  scopes DataPublicationBatchScope[]
+
+  @@schema("app")
+}
+
+model DataPublicationBatchScope {
+  batchId String @db.Uuid
+  resource String @db.VarChar(40)
+  scopeId Int
+  batch DataPublicationBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@id([batchId, resource, scopeId])
+  @@index([resource, scopeId])
+  @@schema("app")
+}

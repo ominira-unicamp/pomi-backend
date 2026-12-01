@@ -1,5 +1,9 @@
 import { withTrace } from "@pomi/api-core";
-import { createDatabaseClient } from "@pomi/db";
+import {
+    createDatabaseClient,
+    ensureDataPublicationBatch,
+    finishDirectDataPublicationBatch
+} from "@pomi/db";
 import { randomUUID } from "node:crypto";
 import {
     access,
@@ -49,6 +53,21 @@ export function databasePoolMax(options: Record<string, unknown>) {
         : 1;
 }
 
+export type PublicationLifecycle = {
+    begin: (
+        prisma: ReturnType<typeof createDatabaseClient>,
+        jobId?: string
+    ) => Promise<{ id: string }>;
+    finish: (
+        prisma: ReturnType<typeof createDatabaseClient>,
+        batchId: string
+    ) => Promise<void>;
+};
+const publicationLifecycle: PublicationLifecycle = {
+    begin: ensureDataPublicationBatch,
+    finish: finishDirectDataPublicationBatch
+};
+
 export async function runInjection(
     config: InjectionConfig,
     definition: InjectionDefinition,
@@ -58,7 +77,8 @@ export async function runInjection(
     ) => InjectionService = createInjectionService,
     mode: InjectionRunMode = "all",
     parameters: Record<string, unknown> = {},
-    executionContext: InjectionRunContext = {}
+    executionContext: InjectionRunContext = {},
+    publications: PublicationLifecycle = publicationLifecycle
 ) {
     if (!(["all", "obtain", "inject"] as InjectionRunMode[]).includes(mode))
         throw new Error(`Modo de execução inválido: ${mode}`);
@@ -72,7 +92,8 @@ export async function runInjection(
                 serviceFactory,
                 mode,
                 parameters,
-                executionContext
+                executionContext,
+                publications
             ),
         {
             attributes: {
@@ -92,7 +113,8 @@ async function runInjectionInternal(
     ) => InjectionService = createInjectionService,
     mode: InjectionRunMode = "all",
     parameters: Record<string, unknown> = {},
-    executionContext: InjectionRunContext = {}
+    executionContext: InjectionRunContext = {},
+    publications: PublicationLifecycle = publicationLifecycle
 ) {
     loadInjectionEnv();
     if (definition.name === "course-containments") {
@@ -316,6 +338,12 @@ async function runInjectionInternal(
         const prisma = createDatabaseClient(databaseUrl, {
             max: databasePoolMax(definition.options)
         });
+        const publicationBatch = await publications
+            .begin(prisma, executionContext.jobId)
+            .catch(async (error: unknown) => {
+                await prisma.$disconnect();
+                throw error;
+            });
         let persistenceError: unknown;
         const serviceIssues: unknown[] = [];
         try {
@@ -327,6 +355,7 @@ async function runInjectionInternal(
                     auditContext: {
                         source: "injection",
                         runId,
+                        publicationBatchId: publicationBatch.id,
                         injectionName: definition.name,
                         mode: mode === "inject" ? "inject" : "all",
                         trigger: executionContext.trigger ?? "MANUAL",
@@ -347,7 +376,23 @@ async function runInjectionInternal(
                 );
             }
         } finally {
-            await prisma.$disconnect();
+            try {
+                if (!executionContext.jobId)
+                    await publications
+                        .finish(prisma, publicationBatch.id)
+                        .catch((error: unknown) => {
+                            logger.error(
+                                {
+                                    err: error,
+                                    batchId: publicationBatch.id,
+                                    event: "data.publication.failed"
+                                },
+                                "Publicação pendente será repetida pelo worker"
+                            );
+                        });
+            } finally {
+                await prisma.$disconnect();
+            }
         }
         await writeInjectionIssuesFile({
             definition,

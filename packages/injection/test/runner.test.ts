@@ -4,7 +4,25 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { InjectionConfig } from "../src/config.js";
-import { databasePoolMax, runInjection } from "../src/runner.js";
+import {
+    databasePoolMax,
+    runInjection as runInjectionWithPublications
+} from "../src/runner.js";
+
+const runInjection: typeof runInjectionWithPublications = (...args) =>
+    runInjectionWithPublications(
+        args[0],
+        args[1],
+        args[2],
+        args[3],
+        args[4],
+        args[5],
+        args[6],
+        {
+            begin: async () => ({ id: "00000000-0000-4000-8000-000000000001" }),
+            finish: async () => {}
+        }
+    );
 
 test("dimensiona o pool pelo paralelismo da injection", () => {
     assert.equal(databasePoolMax({ databaseConcurrency: 4 }), 4);
