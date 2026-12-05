@@ -6,7 +6,7 @@ export const prismaPeriodPlanningFieldSelection = {
         studyPeriod: {
             select: { id: true, year: true, yearPeriod: true }
         },
-        curriculum: { select: { id: true } },
+        customCurriculum: { select: { id: true } },
         curriculumSuggestion: {
             select: {
                 id: true,

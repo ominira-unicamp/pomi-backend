@@ -6,7 +6,7 @@ export function validateSavedGuide(found: boolean) {
             ? []
             : [
                   {
-                      path: ["guide", "curriculum", "saved", "curriculumId"],
+                      path: ["guide", "customCurriculumId"],
                       code: "REFERENCE_NOT_FOUND",
                       message:
                           "O currículo salvo não pertence a este estudante."
@@ -15,21 +15,21 @@ export function validateSavedGuide(found: boolean) {
     );
 }
 export function validateSuggestionGuide(
-    expectedProgramId: number,
-    actualProgramId: number | null
+    expectedVariantId: number,
+    actualVariantId: number | null
 ) {
     const fields: PlanningIssue[] = [];
-    if (actualProgramId === null)
+    if (actualVariantId === null)
         fields.push({
-            path: ["guide", "curriculum", "suggestion", "suggestionId"],
+            path: ["guide", "program", "suggestionId"],
             code: "REFERENCE_NOT_FOUND",
             message: "A sugestão curricular não foi encontrada."
         });
-    else if (actualProgramId !== expectedProgramId)
+    else if (actualVariantId !== expectedVariantId)
         fields.push({
-            path: ["guide", "curriculum", "suggestion", "catalogProgramId"],
+            path: ["guide", "program", "suggestionId"],
             code: "INVALID_VALUE",
-            message: "A sugestão não pertence ao programa de catálogo."
+            message: "A sugestão não pertence à modalidade do programa."
         });
     return planningRule(fields);
 }

@@ -101,20 +101,19 @@ test("period planning visibility updates do not require class changes", () => {
     assert.equal(result.success, true);
 });
 
-test("planning guides use nested discriminated variants", () => {
-    const saved = {
-        mode: "CURRICULUM",
+test("planning guides use independent program and custom curriculum references", () => {
+    const guide = {
+        mode: "CUSTOM_CURRICULUM",
         manualCourseIds: [1, 2],
-        curriculum: { source: "SAVED", saved: { curriculumId: 7 } }
+        customCurriculumId: 7,
+        program: null
     };
-    assert.equal(guideInputSchema.safeParse(saved).success, true);
-    assert.equal(guideSchema.safeParse(saved).success, true);
+    assert.equal(guideInputSchema.safeParse(guide).success, true);
+    assert.equal(guideSchema.safeParse(guide).success, true);
     assert.equal(
         guideInputSchema.safeParse({
             mode: "CURRICULUM",
-            manualCourseIds: [],
-            curriculumSource: "SAVED",
-            curriculumId: 7
+            curriculum: { source: "SAVED", saved: { curriculumId: 7 } }
         }).success,
         false
     );
@@ -146,13 +145,12 @@ test("period plan creation does not use update-only manual course operations", a
                         userId: 1,
                         user: { studentId: 1 },
                         guideMode: "NONE",
-                        curriculumSource: null,
                         visibility: "PRIVATE",
                         shareId: "share-id",
                         createdAt: new Date("2026-01-01T00:00:00.000Z"),
                         updatedAt: new Date("2026-01-01T00:00:00.000Z"),
                         studyPeriod: { id: 39, year: 2026, yearPeriod: 1 },
-                        curriculum: null,
+                        customCurriculum: null,
                         curriculumSuggestion: null,
                         catalogProgram: null,
                         catalogProgramVariant: null,

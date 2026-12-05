@@ -37,7 +37,8 @@ test("program guide accepts a program without an additional language", () => {
     const program = {
         catalogProgramId: 42,
         catalogProgramVariantId: 7,
-        languageId: null
+        languageId: null,
+        suggestionId: null
     };
     assert.equal(
         guideInputSchema.safeParse({
@@ -52,7 +53,7 @@ test("program guide accepts a program without an additional language", () => {
             mode: "PROGRAM",
             manualCourseIds: [],
             program,
-            curriculum: null
+            customCurriculumId: null
         }).success,
         true
     );

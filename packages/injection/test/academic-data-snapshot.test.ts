@@ -16,6 +16,7 @@ test("snapshot rejeita versão antiga e créditos ausentes antes da persistênci
                 institutes: [
                     {
                         code: "FE",
+                        name: "Faculdade de Educação",
                         courses: [{ code: "EX092", name: "Nome", classes: [] }]
                     }
                 ]

@@ -52,6 +52,12 @@ export function validateAcademicCredits(value: unknown): AcademicData[] {
         if (!period || !Array.isArray(period.institutes))
             throw new Error("Dados acadêmicos inválidos");
         for (const institute of period.institutes) {
+            if (
+                !/^[A-Z][A-Z0-9]{1,9}$/.test(institute.code) ||
+                typeof institute.name !== "string" ||
+                !institute.name.trim()
+            )
+                throw new Error(`Unidade inválida: ${institute.code}`);
             if (!Array.isArray(institute.courses))
                 throw new Error("Disciplinas inválidas");
             for (const course of institute.courses)

@@ -5,8 +5,38 @@ import {
     haveSameProgramIds,
     reservationProgramRelationWrites,
     resolveReservationProgramIds,
-    selectNewProfessorNames
+    selectNewProfessorNames,
+    validateAcademicCredits
 } from "../src/services/AcademicDataInjection.js";
+
+test("recusa unidades com prefixo e nome concatenados antes da persistência", () => {
+    for (const code of [
+        "AC Instituto de Artes",
+        "IA Instituto de Artes",
+        "",
+        "ia"
+    ]) {
+        assert.throws(
+            () =>
+                validateAcademicCredits({
+                    year: 2026,
+                    semester: 2,
+                    institutes: [{ code, name: "IA", courses: [] }]
+                }),
+            /Unidade inválida/
+        );
+    }
+    assert.equal(
+        validateAcademicCredits({
+            year: 2026,
+            semester: 2,
+            institutes: [
+                { code: "IA", name: "Instituto de Artes", courses: [] }
+            ]
+        }).length,
+        1
+    );
+});
 
 test("não seleciona como novos professores que diferem só por acento, espaço ou caixa", () => {
     const professors = new Map<string, { name: string }>();

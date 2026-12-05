@@ -47,105 +47,35 @@ const periodPlannings = defineResource({
 
 const manualCourseIdsSchema = z.array(z.number().int());
 
+const guideModeSchema = z.enum(["NONE", "PROGRAM", "CUSTOM_CURRICULUM"]);
+const programFields = {
+    catalogProgramId: z.number().int(),
+    catalogProgramVariantId: z.number().int(),
+    languageId: z.number().int().nullable(),
+    suggestionId: z.number().int().nullable()
+};
 const programPlanningGuideDetailsSchema = z
-    .object({
-        catalogProgramId: z.number().int(),
-        catalogProgramVariantId: z.number().int(),
-        languageId: z.number().int().nullable()
-    })
+    .object(programFields)
+    .strict()
     .openapi("ProgramPlanningGuideDetails", {
         "x-pomi-schema": {
             kind: "value-object",
             publicName: "ProgramPlanningGuideDetails"
         }
     });
-const savedCurriculumPlanningGuideDetailsSchema = z
-    .object({ curriculumId: z.number().int() })
-    .openapi("SavedCurriculumPlanningGuideDetails", {
-        "x-pomi-schema": {
-            kind: "value-object",
-            publicName: "SavedCurriculumPlanningGuideDetails"
-        }
-    });
-const suggestionCurriculumPlanningGuideDetailsSchema = z
-    .object({
-        suggestionId: z.number().int(),
-        catalogProgramId: z.number().int()
-    })
-    .openapi("SuggestionCurriculumPlanningGuideDetails", {
-        "x-pomi-schema": {
-            kind: "value-object",
-            publicName: "SuggestionCurriculumPlanningGuideDetails"
-        }
-    });
-const savedCurriculumPlanningGuideSchema = z
-    .object({
-        source: z.literal("SAVED"),
-        saved: savedCurriculumPlanningGuideDetailsSchema
-    })
-    .openapi("SavedCurriculumPlanningGuide", {
-        "x-pomi-schema": {
-            kind: "variant",
-            publicName: "SavedCurriculumPlanningGuide"
-        }
-    });
-const suggestionCurriculumPlanningGuideSchema = z
-    .object({
-        source: z.literal("SUGGESTION"),
-        suggestion: suggestionCurriculumPlanningGuideDetailsSchema
-    })
-    .openapi("SuggestionCurriculumPlanningGuide", {
-        "x-pomi-schema": {
-            kind: "variant",
-            publicName: "SuggestionCurriculumPlanningGuide"
-        }
-    });
-const curriculumPlanningGuideDetailsSchema = z
-    .discriminatedUnion("source", [
-        savedCurriculumPlanningGuideSchema,
-        suggestionCurriculumPlanningGuideSchema
-    ])
-    .openapi("CurriculumPlanningGuideDetails", {
-        "discriminator": {
-            propertyName: "source",
-            mapping: {
-                SAVED: "#/components/schemas/SavedCurriculumPlanningGuide",
-                SUGGESTION:
-                    "#/components/schemas/SuggestionCurriculumPlanningGuide"
-            }
-        },
-        "x-pomi-schema": {
-            kind: "value-object",
-            publicName: "CurriculumPlanningGuideDetails"
-        }
-    });
-const nullableObjectMetadata = { type: "object" as const, nullable: true };
-
 export const guideSchema = z
     .object({
-        mode: z.enum(["NONE", "PROGRAM", "CURRICULUM"]),
-        manualCourseIds: manualCourseIdsSchema,
-        curriculum: curriculumPlanningGuideDetailsSchema.nullable().openapi({
-            ...nullableObjectMetadata,
-            oneOf: [
-                { $ref: "#/components/schemas/SavedCurriculumPlanningGuide" },
-                {
-                    $ref: "#/components/schemas/SuggestionCurriculumPlanningGuide"
-                }
-            ]
-        }),
-        program: programPlanningGuideDetailsSchema.nullable()
+        mode: guideModeSchema,
+        customCurriculumId: z.number().int().nullable(),
+        program: programPlanningGuideDetailsSchema.nullable(),
+        manualCourseIds: manualCourseIdsSchema
     })
+    .strict()
     .openapi("PlanningGuide", {
         "x-pomi-schema": { kind: "value-object", publicName: "PlanningGuide" }
     });
-
 const programPlanningGuideInputDetailsSchema = z
-    .object({
-        catalogProgramId: z.number().int(),
-        catalogProgramVariantId: z.number().int(),
-        languageId: z.number().int().nullable()
-    })
+    .object(programFields)
     .strict()
     .openapi("ProgramPlanningGuideInputDetails", {
         "x-pomi-schema": {
@@ -153,62 +83,27 @@ const programPlanningGuideInputDetailsSchema = z
             publicName: "ProgramPlanningGuideInputDetails"
         }
     });
-const savedCurriculumPlanningGuideInputSchema = z
-    .object({
-        source: z.literal("SAVED"),
-        saved: z.object({ curriculumId: z.number().int() }).strict()
-    })
-    .strict()
-    .openapi("SavedCurriculumPlanningGuideInput", {
-        "x-pomi-schema": {
-            kind: "input",
-            publicName: "SavedCurriculumPlanningGuideInput"
-        }
-    });
-const suggestionCurriculumPlanningGuideInputSchema = z
-    .object({
-        source: z.literal("SUGGESTION"),
-        suggestion: z
-            .object({
-                suggestionId: z.number().int(),
-                catalogProgramId: z.number().int()
-            })
-            .strict()
-    })
-    .strict()
-    .openapi("SuggestionCurriculumPlanningGuideInput", {
-        "x-pomi-schema": {
-            kind: "input",
-            publicName: "SuggestionCurriculumPlanningGuideInput"
-        }
-    });
-const curriculumPlanningGuideInputSchema = z.discriminatedUnion("source", [
-    savedCurriculumPlanningGuideInputSchema,
-    suggestionCurriculumPlanningGuideInputSchema
-]);
 export const guideInputSchema = z
     .object({
-        mode: z.enum(["NONE", "PROGRAM", "CURRICULUM"]),
-        manualCourseIds: manualCourseIdsSchema,
-        curriculum: curriculumPlanningGuideInputSchema
-            .nullable()
-            .openapi({
-                ...nullableObjectMetadata,
-                oneOf: [
-                    {
-                        $ref: "#/components/schemas/SavedCurriculumPlanningGuideInput"
-                    },
-                    {
-                        $ref: "#/components/schemas/SuggestionCurriculumPlanningGuideInput"
-                    }
-                ]
-            })
-            .optional(),
-        program: programPlanningGuideInputDetailsSchema.nullable().optional()
+        mode: guideModeSchema,
+        customCurriculumId: z.number().int().nullable().optional(),
+        program: programPlanningGuideInputDetailsSchema.nullable().optional(),
+        manualCourseIds: manualCourseIdsSchema.default([])
     })
     .strict()
     .openapi("PlanningGuideInput", {
         "x-pomi-schema": { kind: "input", publicName: "PlanningGuideInput" }
+    });
+export const guidePatchSchema = z
+    .object({
+        mode: guideModeSchema.optional(),
+        customCurriculumId: z.number().int().nullable().optional(),
+        program: programPlanningGuideInputDetailsSchema.nullable().optional(),
+        manualCourseIds: manualCourseIdsSchema.optional()
+    })
+    .strict()
+    .openapi("PlanningGuidePatch", {
+        "x-pomi-schema": { kind: "input", publicName: "PlanningGuidePatch" }
     });
 
 const periodPlanningProfessorSchema = z
@@ -276,7 +171,6 @@ const periodPlanningEntity = z
         studyPeriodId: z.number().int(),
         studyPeriodYear: z.number().int(),
         studyPeriodYearPeriod: YearPeriodSchema,
-        curriculumId: z.number().int().nullable(),
         visibility: planningVisibilitySchema,
         shareId: z.string().uuid(),
         guide: guideSchema,
@@ -295,11 +189,6 @@ const periodPlanningEntity = z
                 studyPeriodId: {
                     resource: "studyPeriods",
                     cardinality: "one"
-                },
-                curriculumId: {
-                    resource: "curriculums",
-                    cardinality: "one",
-                    nullable: true
                 },
                 classes: { resource: "classes", cardinality: "many" }
             }
@@ -412,7 +301,7 @@ export const patchBodyWireSchema = z
     .object({
         name: z.string().trim().min(1).optional(),
         visibility: planningVisibilitySchema.optional(),
-        guide: guideInputSchema.optional(),
+        guide: guidePatchSchema.optional(),
         classes: z
             .object({
                 set: z.array(z.number().int()),
@@ -513,10 +402,3 @@ export default {
     patch,
     remove
 };
-
-export const planningGuideVariantSchemas = [
-    savedCurriculumPlanningGuideSchema,
-    suggestionCurriculumPlanningGuideSchema,
-    savedCurriculumPlanningGuideInputSchema,
-    suggestionCurriculumPlanningGuideInputSchema
-];

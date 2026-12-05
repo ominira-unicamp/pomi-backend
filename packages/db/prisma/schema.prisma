@@ -123,16 +123,9 @@ enum TrainingDegree {
 }
 
 enum PeriodPlanningGuideMode {
-  CURRICULUM
+  CUSTOM_CURRICULUM
   PROGRAM
   NONE
-
-  @@schema("app")
-}
-
-enum PeriodPlanningCurriculumSource {
-  SAVED
-  SUGGESTION
 
   @@schema("app")
 }
@@ -1639,10 +1632,9 @@ model PeriodPlanning {
   name                    String                          @default("Novo planejamento de semestre")
   studyPeriod             StudyPeriod                     @relation(fields: [studyPeriodId], references: [id])
   studyPeriodId           Int
-  curriculum              Curriculum?                     @relation(fields: [curriculumId], references: [id], onDelete: SetNull)
-  curriculumId            Int?
+  customCurriculum        Curriculum?                     @relation(fields: [customCurriculumId], references: [id], onDelete: SetNull)
+  customCurriculumId      Int?                            @map("curriculumId")
   guideMode               PeriodPlanningGuideMode         @default(NONE)
-  curriculumSource        PeriodPlanningCurriculumSource?
   curriculumSuggestion    CurriculumSuggestion?           @relation(fields: [curriculumSuggestionId], references: [id], onDelete: SetNull)
   curriculumSuggestionId  Int?
   catalogProgram          CatalogProgram?                 @relation(fields: [catalogProgramId], references: [id], onDelete: SetNull)
@@ -1661,7 +1653,7 @@ model PeriodPlanning {
   userId        Int
   user          User                         @relation(fields: [userId], references: [id], onDelete: Restrict)
 
-  @@index([curriculumId])
+  @@index([customCurriculumId], map: "PeriodPlanning_curriculumId_idx")
   @@index([curriculumSuggestionId])
   @@index([catalogProgramId])
   @@index([catalogProgramVariantId])

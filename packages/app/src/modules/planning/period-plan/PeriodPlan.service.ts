@@ -1,6 +1,6 @@
 import IO, {
     createBody,
-    guideInputSchema,
+    guideSchema,
     patchBody,
     periodPlanningListQuery,
     periodPlanningSort
@@ -38,7 +38,7 @@ import {
 
 type PeriodPlan = z.infer<typeof IO.schema>;
 type ListQuery = z.infer<typeof periodPlanningListQuery>;
-type GuideInput = z.infer<typeof guideInputSchema>;
+type GuideInput = z.infer<typeof guideSchema>;
 export type CreatePeriodPlanInput = z.infer<typeof createBody>;
 export type PatchPeriodPlanInput = z.infer<typeof patchBody>;
 
@@ -79,30 +79,24 @@ async function guideFields(
     userId: number
 ): Promise<ProblemField[]> {
     const fields: ProblemField[] = [];
-    if (guide.curriculum?.source === "SAVED") {
-        const curriculumId = guide.curriculum.saved.curriculumId;
+    if (guide.customCurriculumId !== null) {
+        const curriculumId = guide.customCurriculumId;
         const curriculum = await prisma.curriculum.findFirst({
             where: { id: curriculumId, userId },
             select: { id: true }
         });
         fields.push(...planningIssues(validateSavedGuide(!!curriculum)));
     }
-    if (guide.curriculum?.source === "SUGGESTION") {
-        const { suggestionId, catalogProgramId } = guide.curriculum.suggestion;
+    if (guide.program?.suggestionId != null) {
         const suggestion = await prisma.curriculumSuggestion.findUnique({
-            where: { id: suggestionId },
-            select: {
-                id: true,
-                catalogProgramVariant: {
-                    select: { catalogProgramId: true }
-                }
-            }
+            where: { id: guide.program.suggestionId },
+            select: { catalogProgramVariantId: true }
         });
         fields.push(
             ...planningIssues(
                 validateSuggestionGuide(
-                    catalogProgramId,
-                    suggestion?.catalogProgramVariant.catalogProgramId ?? null
+                    guide.program.catalogProgramVariantId,
+                    suggestion?.catalogProgramVariantId ?? null
                 )
             )
         );
@@ -189,59 +183,60 @@ function classUpdateData(
 }
 
 function guideUpdateData(guide: GuideInput) {
-    const curriculumId =
-        guide.curriculum?.source === "SAVED"
-            ? guide.curriculum.saved.curriculumId
-            : null;
-    const suggestionId =
-        guide.curriculum?.source === "SUGGESTION"
-            ? guide.curriculum.suggestion.suggestionId
-            : null;
     const program = guide.program;
-    const data = {
+    return {
         guideMode: guide.mode,
-        curriculumSource: guide.curriculum?.source ?? null,
-        curriculum:
-            curriculumId === null
+        customCurriculum:
+            guide.customCurriculumId === null
                 ? { disconnect: true }
-                : { connect: { id: curriculumId } },
+                : { connect: { id: guide.customCurriculumId } },
         curriculumSuggestion:
-            suggestionId === null
+            program?.suggestionId == null
                 ? { disconnect: true }
-                : { connect: { id: suggestionId } },
+                : { connect: { id: program.suggestionId } },
         catalogProgram:
-            program == null
+            program === null
                 ? { disconnect: true }
                 : { connect: { id: program.catalogProgramId } },
         catalogProgramVariant:
-            program == null
+            program === null
                 ? { disconnect: true }
                 : { connect: { id: program.catalogProgramVariantId } },
         language:
-            program == null || program.languageId === null
+            program?.languageId == null
                 ? { disconnect: true }
                 : { connect: { id: program.languageId } },
         manualCourses: {
             deleteMany: {},
-            create: guide.manualCourseIds.map((courseId) => ({
+            create: [...new Set(guide.manualCourseIds)].map((courseId) => ({
                 course: { connect: { id: courseId } }
             }))
         }
     };
+}
+
+function guidePatchData(
+    guide: GuideInput,
+    patch: NonNullable<PatchPeriodPlanInput["guide"]>
+) {
+    const data = guideUpdateData(guide);
     return {
-        ...data,
-        curriculumSource:
-            guide.curriculum === undefined ? undefined : data.curriculumSource,
-        curriculum:
-            guide.curriculum === undefined ? undefined : data.curriculum,
-        curriculumSuggestion:
-            guide.curriculum === undefined
+        guideMode: patch.mode === undefined ? undefined : data.guideMode,
+        customCurriculum:
+            patch.customCurriculumId === undefined
                 ? undefined
-                : data.curriculumSuggestion,
-        catalogProgram: program === undefined ? undefined : data.catalogProgram,
+                : data.customCurriculum,
+        catalogProgram:
+            patch.program === undefined ? undefined : data.catalogProgram,
         catalogProgramVariant:
-            program === undefined ? undefined : data.catalogProgramVariant,
-        language: program === undefined ? undefined : data.language
+            patch.program === undefined
+                ? undefined
+                : data.catalogProgramVariant,
+        language: patch.program === undefined ? undefined : data.language,
+        curriculumSuggestion:
+            patch.program === undefined ? undefined : data.curriculumSuggestion,
+        manualCourses:
+            patch.manualCourseIds === undefined ? undefined : data.manualCourses
     };
 }
 
@@ -249,25 +244,30 @@ function guideCreateData(guide: GuideInput) {
     const update = guideUpdateData(guide);
     return {
         guideMode: update.guideMode,
-        curriculumSource: update.curriculumSource,
-        ...(update.curriculum?.connect
-            ? { curriculum: update.curriculum }
+        ...(update.customCurriculum.connect
+            ? { customCurriculum: { connect: update.customCurriculum.connect } }
             : {}),
-        ...(update.curriculumSuggestion?.connect
-            ? { curriculumSuggestion: update.curriculumSuggestion }
+        ...(update.curriculumSuggestion.connect
+            ? {
+                  curriculumSuggestion: {
+                      connect: update.curriculumSuggestion.connect
+                  }
+              }
             : {}),
-        ...(update.catalogProgram?.connect
-            ? { catalogProgram: update.catalogProgram }
+        ...(update.catalogProgram.connect
+            ? { catalogProgram: { connect: update.catalogProgram.connect } }
             : {}),
-        ...(update.catalogProgramVariant?.connect
-            ? { catalogProgramVariant: update.catalogProgramVariant }
+        ...(update.catalogProgramVariant.connect
+            ? {
+                  catalogProgramVariant: {
+                      connect: update.catalogProgramVariant.connect
+                  }
+              }
             : {}),
-        ...(update.language?.connect ? { language: update.language } : {}),
-        manualCourses: {
-            create: guide.manualCourseIds.map((courseId) => ({
-                course: { connect: { id: courseId } }
-            }))
-        }
+        ...(update.language.connect
+            ? { language: { connect: update.language.connect } }
+            : {}),
+        manualCourses: { create: update.manualCourses.create }
     };
 }
 
@@ -326,9 +326,12 @@ export function createPeriodPlanService({
                 : err(periodPlanNotFoundProblem());
         },
         async create(userId, input) {
-            const guide = input.guide ?? {
-                mode: "NONE" as const,
-                manualCourseIds: []
+            const guide: GuideInput = {
+                mode: "NONE",
+                customCurriculumId: null,
+                program: null,
+                manualCourseIds: [],
+                ...input.guide
             };
             const studyPeriod = await prisma.studyPeriod.findUnique({
                 where: { id: input.studyPeriodId },
@@ -379,7 +382,12 @@ export function createPeriodPlanService({
         async patch(userId, id, input) {
             const existing = await load(prisma, userId, id);
             if (!existing) return err(periodPlanNotFoundProblem());
-            const guide = input.guide;
+            const guide = input.guide
+                ? {
+                      ...periodPlanningPresenter.build(existing).guide,
+                      ...input.guide
+                  }
+                : undefined;
             const fields = guide
                 ? await guideFields(prisma, guide, userId)
                 : [];
@@ -404,7 +412,9 @@ export function createPeriodPlanService({
                     ...(input.visibility !== undefined && {
                         visibility: input.visibility
                     }),
-                    ...(guide ? guideUpdateData(guide) : {}),
+                    ...(guide && input.guide
+                        ? guidePatchData(guide, input.guide)
+                        : {}),
                     ...(input.classes
                         ? { classes: classUpdateData(input.classes) }
                         : {})

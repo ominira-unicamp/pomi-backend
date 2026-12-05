@@ -19,35 +19,21 @@ function buildPlanningGuide(
         ({ courseId }) => courseId
     );
 
-    const curriculum = periodPlanning.curriculum;
-    const suggestion = periodPlanning.curriculumSuggestion;
     const program = periodPlanning.catalogProgram;
     const variant = periodPlanning.catalogProgramVariant;
-    if (curriculum && suggestion) invalid("multiple_curriculum_sources");
+    if (!!program !== !!variant) invalid("incomplete_program_configuration");
     return {
         mode: periodPlanning.guideMode,
         manualCourseIds,
-        curriculum: curriculum
-            ? {
-                  source: "SAVED",
-                  saved: { curriculumId: curriculum.id }
-              }
-            : suggestion
-              ? {
-                    source: "SUGGESTION",
-                    suggestion: {
-                        suggestionId: suggestion.id,
-                        catalogProgramId:
-                            suggestion.catalogProgramVariant.catalogProgramId
-                    }
-                }
-              : null,
+        customCurriculumId: periodPlanning.customCurriculum?.id ?? null,
         program:
             program && variant
                 ? {
                       catalogProgramId: program.id,
                       catalogProgramVariantId: variant.id,
-                      languageId: periodPlanning.language?.id ?? null
+                      languageId: periodPlanning.language?.id ?? null,
+                      suggestionId:
+                          periodPlanning.curriculumSuggestion?.id ?? null
                   }
                 : null
     };
@@ -60,7 +46,13 @@ function buildPeriodPlanning(
         studyPeriod,
         user,
         userId: _userId,
-        curriculum,
+        customCurriculum: _customCurriculum,
+        customCurriculumId: _customCurriculumId,
+        guideMode: _guideMode,
+        curriculumSuggestionId: _curriculumSuggestionId,
+        catalogProgramId: _catalogProgramId,
+        catalogProgramVariantId: _catalogProgramVariantId,
+        languageId: _languageId,
         curriculumSuggestion: _curriculumSuggestion,
         catalogProgram: _catalogProgram,
         catalogProgramVariant: _catalogProgramVariant,
@@ -77,10 +69,16 @@ function buildPeriodPlanning(
         studyPeriodId: studyPeriod.id,
         studyPeriodYear: studyPeriod.year,
         studyPeriodYearPeriod: studyPeriod.yearPeriod,
-        curriculumId: curriculum?.id ?? null,
         guide: buildPlanningGuide(periodPlanning),
         classes: classes.map((c) => {
-            const { course, professors, reservationPrograms, ...classRest } = c;
+            const {
+                course,
+                professors,
+                reservationPrograms,
+                studyPeriod: _classStudyPeriod,
+                studyPeriodId: _classStudyPeriodId,
+                ...classRest
+            } = c;
             return {
                 ...classRest,
                 courseCode: course.code,
