@@ -97,3 +97,41 @@ test("student social current course visibility follows public and friendship acc
         }
     ]);
 });
+
+test("directory normalizes each name term and applies visibility before pagination", async () => {
+    const { createSocialPeopleService } =
+        await import("#/modules/social/people/SocialPeople.service.js");
+    let statement: { sql: string; values: unknown[] } | undefined;
+    let selection: { where: unknown; skip: number; take: number } | undefined;
+    let counted: unknown;
+    const service = createSocialPeopleService({
+        prisma: {
+            $queryRaw: async (query: typeof statement) => {
+                statement = query;
+                return [{ id: 8 }];
+            },
+            user: {
+                findMany: async (query: typeof selection) => {
+                    selection = query;
+                    return [];
+                },
+                count: async (query: { where: unknown }) => {
+                    counted = query.where;
+                    return 0;
+                }
+            }
+        }
+    } as never);
+    await service.listPeople(7, { query: "João %_", page: 2, pageSize: 20 });
+    assert.match(statement!.sql, /unaccent/);
+    assert.deepEqual(statement!.values, ["João", "%_"]);
+    assert.equal(selection!.skip, 20);
+    assert.equal(selection!.take, 20);
+    assert.deepEqual(selection!.where, {
+        id: { not: 7 },
+        AND: [{ id: { in: [8] } }],
+        publicProfileEnabled: true,
+        principal: { identities: { some: { status: "ACTIVE" } } }
+    });
+    assert.deepEqual(counted, selection!.where);
+});

@@ -51,16 +51,7 @@ export const studentHistoryImportProblemResponses = {
 } satisfies ProblemResponseMap<StudentHistoryImportProblem, object>;
 
 export function toStudentHistoryImportProblem(
-    failure: ImportStudentHistoryFailure
+    _failure: ImportStudentHistoryFailure
 ): StudentHistoryImportProblem {
-    if (failure.kind === "user-not-found")
-        return studentHistoryUserNotFoundProblem();
-    return invalidStudentHistoryImportProblem([
-        {
-            code: "INVALID_VALUE",
-            path: ["student", "ra"],
-            message:
-                "O RA do documento não corresponde ao vínculo acadêmico do usuário solicitado."
-        }
-    ]);
+    return studentHistoryUserNotFoundProblem();
 }

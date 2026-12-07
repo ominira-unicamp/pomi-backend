@@ -8,7 +8,7 @@ import {
     type ResolvedPagination,
     type Result
 } from "@pomi/api-core";
-import type { PrismaClient } from "@pomi/db";
+import { MyPrisma, type PrismaClient } from "@pomi/db";
 import z from "zod";
 import { socialNotFoundProblem } from "../Social.problems.js";
 import type { person } from "../Social.schemas.js";
@@ -51,22 +51,20 @@ export function createSocialPeopleService({
                 input,
                 studentPeoplePagination
             );
+            const terms = input.query?.trim().split(/\s+/u) ?? [];
+            const matches = terms.length
+                ? await prisma.$queryRaw<Array<{ id: number }>>(
+                      MyPrisma.sql`SELECT "id" FROM app."User" WHERE ${MyPrisma.join(
+                          terms.map(
+                              (term) =>
+                                  MyPrisma.sql`strpos(lower(public.unaccent(coalesce("publicDisplayName", "name"))), lower(public.unaccent(${term}))) > 0`
+                          ),
+                          " AND "
+                      )}`
+                  )
+                : [];
             const visibleName = {
-                OR: [
-                    {
-                        publicDisplayName: {
-                            contains: input.query,
-                            mode: "insensitive" as const
-                        }
-                    },
-                    {
-                        publicDisplayName: null,
-                        name: {
-                            contains: input.query,
-                            mode: "insensitive" as const
-                        }
-                    }
-                ]
+                AND: [{ id: { in: matches.map(({ id }) => id) } }]
             };
             const where = {
                 id: { not: userId },

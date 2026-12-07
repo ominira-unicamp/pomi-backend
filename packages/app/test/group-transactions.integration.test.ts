@@ -55,7 +55,6 @@ async function fixture(prisma: PrismaClient) {
         [0, 1, 2].map((index) =>
             prisma.student.create({
                 data: {
-                    name: `Architecture ${index}`,
                     ra: `${suffix}-${index}`
                 }
             })
@@ -68,7 +67,7 @@ async function fixture(prisma: PrismaClient) {
                     kind: "HUMAN",
                     user: {
                         create: {
-                            name: student.name,
+                            name: `Architecture ${student.id}`,
                             studentId: student.id
                         }
                     }

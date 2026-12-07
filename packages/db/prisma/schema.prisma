@@ -1371,8 +1371,7 @@ enum StudentCurrentCoursesVisibility {
 
 model Student {
   id               Int             @id @default(autoincrement())
-  ra               String          @unique
-  name             String
+  ra               String?         @unique
   user             User?
   program          Program?        @relation(fields: [programId], references: [id])
   programId        Int?

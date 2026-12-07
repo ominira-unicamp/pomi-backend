@@ -35,8 +35,10 @@ const studentEntity = z
     .object({
         id: z.number().int(),
         userId: z.number().int(),
-        ra: z.string().regex(/^\d{6}$/),
-        name: z.string(),
+        ra: z
+            .string()
+            .regex(/^\d{6}$/)
+            .nullable(),
         programId: z.number().int().nullable(),
         specializationId: z.number().int().nullable(),
         catalogId: z.number().int().nullable(),
@@ -55,8 +57,10 @@ const studentEntity = z
 const studentBase = z
     .object({
         id: z.number().int(),
-        ra: z.string().regex(/^\d{6}$/),
-        name: z.string(),
+        ra: z
+            .string()
+            .regex(/^\d{6}$/)
+            .nullable(),
         programId: z.number().int().nullable().optional(),
         specializationId: z.number().int().nullable().optional(),
         catalogId: z.number().int().nullable().optional(),
@@ -66,19 +70,19 @@ const studentBase = z
     .strict();
 export const studentSort = defineSort({
     resourceName: "students",
-    sortableFields: ["id", "ra", "name", "entryYear"] as const,
+    sortableFields: ["id", "ra", "entryYear"] as const,
     defaultSort: [{ field: "id", direction: "asc" }] as const,
     tieBreakers: [{ field: "id", direction: "asc" }] as const
 });
 
 const createStudentBody = studentBase
-    .omit({ id: true })
+    .omit({ id: true, ra: true })
     .openapi("CreateStudentBody", {
         "x-pomi-schema": { kind: "input", publicName: "CreateStudentBody" }
     });
 
 const patchStudentBody = studentBase
-    .omit({ id: true })
+    .omit({ id: true, ra: true })
     .partial()
     .strict()
     .openapi("PatchStudentBody", {
@@ -212,20 +216,11 @@ const remove = {
         path: z.object({
             userId: pathParam.positiveInteger()
         }),
-        body: z
-            .object({
-                confirmationRa: z.string().regex(/^\d{6}$/)
-            })
-            .strict()
+        body: z.object({}).strict()
     }),
     response: new OutputBuilder()
         .noContent("Student deleted successfully")
         .problem(404, ResourceNotFoundProblemSchema, "Aluno não encontrado")
-        .problem(
-            422,
-            InvalidStudentProfileProblem.schema,
-            "Confirmação inválida"
-        )
         .build()
 } satisfies IO;
 

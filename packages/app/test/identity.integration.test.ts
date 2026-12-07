@@ -97,6 +97,71 @@ test(
 );
 
 test(
+    "a DAC email observed after account creation fills an empty Student RA",
+    { skip: !databaseUrl },
+    async () => {
+        process.env.DISABLED_AUTH = "true";
+        const { resolvePrincipal } = await import("#/auth.js");
+        const prisma = createDatabaseClient(
+            localIdentityDatabaseUrl(databaseUrl)
+        );
+        const issuer = `https://student-ra.invalid/${randomUUID()}`;
+        const subject = "student-ra-sync";
+        const ra = randomUUID().replace(/\D/g, "").slice(0, 6).padEnd(6, "0");
+        let principalId: number | undefined;
+        let studentId: number | undefined;
+        try {
+            const identity = await runIdentityTransaction(prisma, (tx) =>
+                createCanonicalIdentity(tx, {
+                    issuer,
+                    subject,
+                    email: "person@example.test",
+                    roles: []
+                })
+            );
+            principalId = identity.principalId;
+            const user = canonicalIdentity(identity).principal.user!;
+            const student = await prisma.student.create({
+                data: { ra: null }
+            });
+            studentId = student.id;
+            await prisma.user.update({
+                where: { id: user.id },
+                data: { studentId: student.id }
+            });
+
+            const principal = await resolvePrincipal(
+                {
+                    iss: issuer,
+                    sub: subject,
+                    email: `s${ra}@dac.unicamp.br`
+                },
+                { prisma } as never
+            );
+
+            assert.equal(principal.studentId, student.id);
+            assert.equal(
+                (
+                    await prisma.student.findUniqueOrThrow({
+                        where: { id: student.id }
+                    })
+                ).ra,
+                ra
+            );
+        } finally {
+            await prisma.authIdentity.deleteMany({ where: { issuer } });
+            if (principalId) {
+                await prisma.user.deleteMany({ where: { principalId } });
+                await prisma.principal.delete({ where: { id: principalId } });
+            }
+            if (studentId)
+                await prisma.student.deleteMany({ where: { id: studentId } });
+            await prisma.$disconnect();
+        }
+    }
+);
+
+test(
     "canonical provisioning retries concurrent identities and rolls back a failed association",
     { skip: !databaseUrl },
     async () => {
@@ -131,7 +196,7 @@ test(
             await assert.rejects(
                 runIdentityTransaction(prisma, async (tx) => {
                     const student = await tx.student.create({
-                        data: { ra: suffix, name: "Rollback fixture" }
+                        data: { ra: suffix }
                     });
                     await tx.user.update({
                         where: { id: left.principal.user!.id },
@@ -154,7 +219,7 @@ test(
                 null
             );
             const student = await prisma.student.create({
-                data: { ra: suffix, name: "Link fixture" }
+                data: { ra: suffix }
             });
             studentId = student.id;
             await runIdentityTransaction(prisma, async (tx) => {
@@ -334,11 +399,9 @@ test(
             };
             const actor = await resolvePrincipal(payload, { prisma } as never);
             const service = createStudentService({ prisma });
-            const result = await service.create(actor.userId!, {
-                ra,
-                name: "Registration fixture"
-            });
+            const result = await service.create(actor.userId!, {}, actor.email);
             assert.ok(result.isOk());
+            assert.equal(result.value.student.ra, ra);
             const studentId = result.value.student.id;
             const linked = await prisma.authIdentity.findUniqueOrThrow({
                 where: { id },
@@ -348,7 +411,7 @@ test(
                 canonicalIdentity(linked).principal.user?.studentId,
                 studentId
             );
-            assert.ok((await service.remove(studentId, ra)).isOk());
+            assert.ok((await service.remove(studentId)).isOk());
             const removed = await prisma.authIdentity.findUniqueOrThrow({
                 where: { id },
                 include: canonicalIdentityInclude
@@ -359,16 +422,13 @@ test(
                 null
             );
             const existing = await prisma.student.create({
-                data: { ra, name: "Existing fixture" }
+                data: { ra }
             });
-            const relink = await service.create(actor.userId!, {
-                ra,
-                name: "Ignored for existing student"
-            });
+            const relink = await service.create(actor.userId!, {}, actor.email);
             assert.ok(relink.isOk());
             assert.equal(relink.value.student.id, existing.id);
             assert.equal(relink.value.linked, true);
-            assert.ok((await service.remove(existing.id, ra)).isOk());
+            assert.ok((await service.remove(existing.id)).isOk());
         } finally {
             if (id) {
                 const identity = await prisma.authIdentity.findUniqueOrThrow({
@@ -460,7 +520,7 @@ test(
         let studentId: number | undefined;
         try {
             const student = await prisma.student.create({
-                data: { ra: "990003", name: "Academic fixture" }
+                data: { ra: "990003" }
             });
             studentId = student.id;
             const original = await prisma.principal.create({

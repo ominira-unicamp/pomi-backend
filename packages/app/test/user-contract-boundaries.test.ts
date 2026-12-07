@@ -90,14 +90,28 @@ test("grant and account management contracts require explicit business inputs", 
     assert.equal(
         student.create.request.safeParse({
             path: { userId: "117" },
-            body: { name: "Academic name" }
+            body: {}
         }).success,
-        false
+        true
     );
     assert.equal(
         student.create.request.safeParse({
             path: { userId: "117" },
-            body: { name: "Academic name", ra: "123456" }
+            body: { ra: "123456" }
+        }).success,
+        false
+    );
+    assert.equal(
+        student.patch.request.safeParse({
+            path: { userId: "117" },
+            body: { ra: "123456" }
+        }).success,
+        false
+    );
+    assert.equal(
+        student.remove.request.safeParse({
+            path: { userId: "117" },
+            body: {}
         }).success,
         true
     );

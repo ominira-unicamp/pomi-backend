@@ -155,18 +155,22 @@ test(
                 (await request("/admin/students", newcomerToken)).status,
                 403
             );
+            const selfStudentResponse = await request(
+                `/users/${newcomer.userId}/student`,
+                newcomerToken,
+                { method: "POST", body: JSON.stringify({}) }
+            );
+            assert.equal(selfStudentResponse.status, 201);
+            const selfStudent = jsonObject(await selfStudentResponse.json());
+            assert.equal(selfStudent.ra, null);
+            studentIds.push(selfStudent.id as number);
             const baseId = randomInt(7000000, 8000000);
             const ra = String(randomInt(100000, 899998));
-            for (const [index, name] of [
-                "Owner academic name",
-                "Other academic name",
-                "Unclaimed academic name"
-            ].entries()) {
+            for (const index of [0, 1, 2]) {
                 const student = await prisma.student.create({
                     data: {
                         id: baseId + index,
-                        ra: String(Number(ra) + index),
-                        name
+                        ra: String(Number(ra) + index)
                     }
                 });
                 studentIds.push(student.id);
@@ -575,10 +579,7 @@ test(
                 null
             );
             const registrationPath = `/users/${registeredUser.user!.id}/student`;
-            const registrationBody = {
-                ra: String(Number(ra) + 3),
-                name: "Explicit academic complement"
-            };
+            const registrationBody = {};
             const registration = await request(registrationPath, adminJwt, {
                 method: "POST",
                 body: JSON.stringify(registrationBody)
@@ -586,7 +587,7 @@ test(
             assert.equal(registration.status, 201);
             const academic = jsonObject(await registration.json());
             assert.equal(academic.userId, registeredUser.user!.id);
-            assert.equal(academic.ra, registrationBody.ra);
+            assert.equal(academic.ra, null);
             assert.equal(typeof academic.id, "number");
             studentIds.push(academic.id as number);
             assert.equal(
@@ -771,7 +772,7 @@ test(
                 ownerJwt,
                 {
                     method: "DELETE",
-                    body: JSON.stringify({ confirmationRa: ra })
+                    body: JSON.stringify({})
                 }
             );
             assert.equal(removed.status, 204);

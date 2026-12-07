@@ -84,6 +84,13 @@ export async function resolvePrincipal(payload: TokenPayload, req: Request) {
     const tokenIssuer = payload.iss;
     const subject = payload.sub;
     if (!tokenIssuer || !subject) throw new ForbiddenError();
+    const tokenEmail =
+        typeof payload.email === "string"
+            ? payload.email.trim().toLowerCase()
+            : undefined;
+    const tokenEmailValue = tokenEmail
+        ? z.email().max(320).safeParse(tokenEmail)
+        : undefined;
 
     let identity = await req.prisma.authIdentity.findUnique({
         where: { issuer_subject: { issuer: tokenIssuer, subject } },
@@ -97,11 +104,7 @@ export async function resolvePrincipal(payload: TokenPayload, req: Request) {
     if (!identity) {
         if (!payload.azp || !humanClients.has(payload.azp))
             throw new ForbiddenError();
-        const emailInput =
-            typeof payload.email === "string"
-                ? payload.email.trim().toLowerCase()
-                : undefined;
-        const email = z.email().max(320).safeParse(emailInput);
+        const email = tokenEmailValue;
         const displayName =
             typeof payload.name === "string" && payload.name.trim()
                 ? payload.name.trim()
@@ -122,11 +125,56 @@ export async function resolvePrincipal(payload: TokenPayload, req: Request) {
                     issuer: tokenIssuer,
                     subject,
                     displayName,
-                    email: email.success ? email.data : null,
+                    email: email?.success ? email.data : null,
                     roles: []
                 },
                 "HUMAN"
             );
+        });
+    }
+
+    if (!identity) throw new ForbiddenError();
+    const identityId = identity.id;
+    const dacRa = raFromDacEmail(
+        tokenEmailValue?.success ? tokenEmailValue.data : null
+    );
+    if (
+        dacRa &&
+        tokenEmailValue?.success &&
+        identity.email !== tokenEmailValue.data
+    ) {
+        identity = await runIdentityTransaction(req.prisma, async (tx) => {
+            const current = await tx.authIdentity.findUniqueOrThrow({
+                where: { id: identityId },
+                include: {
+                    ...canonicalIdentityInclude,
+                    roles: true,
+                    capabilities: true
+                }
+            });
+            if (current.email === tokenEmailValue.data) return current;
+            const userId = current.principal.user?.id;
+            const studentId = current.principal.user?.studentId;
+            if (userId && studentId !== null && studentId !== undefined) {
+                const existingRa = await tx.student.findUnique({
+                    where: { ra: dacRa },
+                    select: { id: true }
+                });
+                if (!existingRa || existingRa.id === studentId)
+                    await tx.student.updateMany({
+                        where: { id: studentId, ra: null },
+                        data: { ra: dacRa }
+                    });
+            }
+            return tx.authIdentity.update({
+                where: { id: current.id },
+                data: { email: tokenEmailValue.data },
+                include: {
+                    ...canonicalIdentityInclude,
+                    roles: true,
+                    capabilities: true
+                }
+            });
         });
     }
 
@@ -229,12 +277,7 @@ class AuthRegistry {
             if (!Number.isSafeInteger(userId) || userId <= 0)
                 throw new ForbiddenError();
             if (principal.roles.has(AuthRoles.ADMIN)) return;
-            if (
-                principal.userId === userId &&
-                principal.roles.has(AuthRoles.STUDENT) &&
-                raFromDacEmail(principal.email) === req.body?.ra
-            )
-                return;
+            if (principal.userId === userId) return;
             throw new ForbiddenError();
         }
 

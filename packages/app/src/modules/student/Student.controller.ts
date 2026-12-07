@@ -33,7 +33,8 @@ const get: Actions["get"] = async (ctx, input) =>
 const create: Actions["create"] = async (ctx, input) => {
     const result = await ctx.studentService.create(
         await ctx.resolveUserContext(input.path.userId),
-        input.body
+        input.body,
+        ctx.principal?.userId === input.path.userId ? ctx.principal.email : null
     );
     return respond(
         result,
@@ -52,10 +53,7 @@ const patch: Actions["patch"] = async (ctx, input) =>
 
 const remove: Actions["remove"] = async (ctx, input) =>
     respond(
-        await ctx.studentService.removeForUser(
-            input.path.userId,
-            input.body.confirmationRa
-        ),
+        await ctx.studentService.removeForUser(input.path.userId),
         () => ApiResponse.noContent(),
         problemInput.body
     );

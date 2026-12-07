@@ -1,3 +1,4 @@
+import { raFromDacEmail } from "#/Authorization.js";
 import IO, { studentSort } from "#/modules/student/Student.contract.js";
 import {
     invalidStudentProfileProblem,
@@ -141,17 +142,15 @@ export type StudentService = {
         userId: number,
         input: PatchInput
     ): ReturnType<StudentService["patch"]>;
-    removeForUser(
-        userId: number,
-        confirmationRa: string
-    ): ReturnType<StudentService["remove"]>;
+    removeForUser(userId: number): ReturnType<StudentService["remove"]>;
     list(query: ListQuery): Promise<PageResult<Student>>;
     getById(
         id: number
     ): Promise<Result<Student, ReturnType<typeof studentNotFoundProblem>>>;
     create(
         userId: number,
-        input: CreateInput
+        input: CreateInput,
+        email?: string | null
     ): Promise<
         Result<
             { student: Student; linked: boolean },
@@ -171,23 +170,15 @@ export type StudentService = {
         >
     >;
     remove(
-        id: number,
-        confirmationRa: string
-    ): Promise<
-        Result<
-            void,
-            | ReturnType<typeof studentNotFoundProblem>
-            | ReturnType<typeof invalidStudentProfileProblem>
-        >
-    >;
+        id: number
+    ): Promise<Result<void, ReturnType<typeof studentNotFoundProblem>>>;
 };
 
 const studentOwnerInclude = { user: { select: { id: true } } } as const;
 
 function academicStudent(value: {
     id: number;
-    ra: string;
-    name: string;
+    ra: string | null;
     programId: number | null;
     specializationId: number | null;
     catalogId: number | null;
@@ -225,13 +216,13 @@ export function createStudentService({
                 ? this.patch(user.studentId, input)
                 : err(studentNotFoundProblem());
         },
-        async removeForUser(userId, confirmationRa) {
+        async removeForUser(userId) {
             const user = await prisma.user.findUnique({
                 where: { id: userId },
                 select: { studentId: true }
             });
             return user?.studentId != null
-                ? this.remove(user.studentId, confirmationRa)
+                ? this.remove(user.studentId)
                 : err(studentNotFoundProblem());
         },
         async list(query) {
@@ -249,7 +240,6 @@ export function createStudentService({
                             {
                                 id: (direction) => ({ id: direction }),
                                 ra: (direction) => ({ ra: direction }),
-                                name: (direction) => ({ name: direction }),
                                 entryYear: (direction) => ({
                                     entryYear: direction
                                 })
@@ -270,11 +260,22 @@ export function createStudentService({
                 ? ok(academicStudent(student))
                 : err(studentNotFoundProblem());
         },
-        async create(userId, input) {
-            const ra = input.ra;
+        async create(userId, input, accountEmail) {
             const user = await prisma.user.findUnique({
                 where: { id: userId },
-                select: { id: true, studentId: true }
+                select: {
+                    id: true,
+                    studentId: true,
+                    principal: {
+                        select: {
+                            identities: {
+                                where: { status: "ACTIVE" },
+                                orderBy: { createdAt: "asc" },
+                                select: { email: true }
+                            }
+                        }
+                    }
+                }
             });
             if (!user || user.studentId !== null)
                 return err(
@@ -282,6 +283,12 @@ export function createStudentService({
                         "Usuário ausente ou já vinculado a um aluno."
                     )
                 );
+            const ra =
+                raFromDacEmail(accountEmail ?? null) ??
+                user.principal?.identities
+                    .map(({ email }) => raFromDacEmail(email))
+                    .find((value) => value !== undefined) ??
+                null;
             const validation = await validateAcademicSelection(prisma, {
                 catalogId: input.catalogId ?? null,
                 programId: input.programId ?? null,
@@ -302,10 +309,12 @@ export function createStudentService({
                         });
                         if (!current || current.studentId !== null)
                             throw new StudentAssociationConflict();
-                        const existing = await tx.student.findUnique({
-                            where: { ra },
-                            include: studentOwnerInclude
-                        });
+                        const existing = ra
+                            ? await tx.student.findUnique({
+                                  where: { ra },
+                                  include: studentOwnerInclude
+                              })
+                            : null;
                         if (existing?.user)
                             throw new StudentAssociationConflict();
                         const academic =
@@ -313,7 +322,6 @@ export function createStudentService({
                             (await tx.student.create({
                                 data: {
                                     ra,
-                                    name: input.name,
                                     programId: input.programId,
                                     specializationId: input.specializationId,
                                     catalogId: input.catalogId,
@@ -381,23 +389,12 @@ export function createStudentService({
                 )
             );
         },
-        async remove(id, confirmationRa) {
+        async remove(id) {
             const existing = await prisma.student.findUnique({
                 where: { id },
                 select: { id: true, ra: true }
             });
             if (!existing) return err(studentNotFoundProblem());
-            if (existing.ra !== confirmationRa)
-                return err(
-                    invalidStudentProfileProblem([
-                        {
-                            code: "INVALID_VALUE",
-                            path: ["confirmationRa"],
-                            message:
-                                "O RA de confirmação não corresponde ao aluno."
-                        }
-                    ])
-                );
             await prisma.$transaction(async (tx) => {
                 await tx.student.delete({ where: { id } });
             });

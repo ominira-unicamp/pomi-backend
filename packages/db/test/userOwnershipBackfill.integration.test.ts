@@ -45,7 +45,7 @@ test(
             });
             principals.push(offset.id);
             const first = await prisma.student.create({
-                data: { ra: `first-${token}`, name: "Academic name" }
+                data: { ra: `first-${token}` }
             });
             const orphan = await prisma.student.create({
                 data: { ra: `orphan-${token}`, name: "Orphan academic record" }

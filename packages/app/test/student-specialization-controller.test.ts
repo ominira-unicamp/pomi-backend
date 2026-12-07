@@ -25,8 +25,6 @@ test("rejects a student specialization from another program", async () => {
         } as never
     });
     const result = await service.create(1, {
-        name: "Pessoa",
-        ra: "123456",
         catalogId: 2023,
         programId: 7,
         specializationId: 11

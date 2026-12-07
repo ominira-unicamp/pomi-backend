@@ -10,7 +10,6 @@ export const personSelection = {
     currentCoursesVisibility: true,
     student: {
         select: {
-            name: true,
             entryYear: true,
             program: { select: { code: true, name: true } },
             specialization: { select: { code: true, name: true } }

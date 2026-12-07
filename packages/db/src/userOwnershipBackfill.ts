@@ -33,7 +33,6 @@ const profileFields = [
 
 type LegacyStudent = {
     id: number;
-    name: string;
     publicId: string;
     publicProfileEnabled: boolean;
     publicDisplayName: string | null;
@@ -222,7 +221,7 @@ export async function backfillUserOwnership(
             )
                 throw new Error("Source changed since reviewed snapshot.");
             const students = await tx.$queryRaw<LegacyStudent[]>`
-            SELECT id, name, "publicId", "publicProfileEnabled", "publicDisplayName", "publicBio",
+            SELECT id, "publicId", "publicProfileEnabled", "publicDisplayName", "publicBio",
                 "currentCoursesVisibility", "avatarMediaId", "avatarRevision", "favoriteCurriculumId"
             FROM app."Student" ORDER BY id
         `;
@@ -245,7 +244,7 @@ export async function backfillUserOwnership(
                                 user: {
                                     create: {
                                         studentId: student.id,
-                                        name: student.name
+                                        name: null
                                     }
                                 }
                             },

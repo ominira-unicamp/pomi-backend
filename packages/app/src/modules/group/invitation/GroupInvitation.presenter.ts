@@ -38,7 +38,6 @@ export const invitationInclude = {
             id: true,
             studentId: true,
             name: true,
-            student: { select: { name: true } },
             publicId: true,
             publicProfileEnabled: true,
             avatarMediaId: true,

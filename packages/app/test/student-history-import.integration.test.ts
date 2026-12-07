@@ -21,7 +21,7 @@ test(
         const prisma = createDatabaseClient(databaseUrl!);
         const suffix = randomUUID();
         const student = await prisma.student.create({
-            data: { ra: "987654", name: `History ${suffix}` }
+            data: { ra: "987654" }
         });
         const principal = await prisma.principal.create({
             data: {
@@ -66,7 +66,7 @@ test(
             const input: ImportStudentHistoryInput = {
                 format: "pomi-student-history",
                 version: 1,
-                student: { ra: student.ra },
+                student: { ra: "123456" },
                 semesters: [
                     {
                         year: catalog.year,
@@ -188,7 +188,7 @@ test(
                 }),
                 2
             );
-            assert.deepEqual(
+            assert.equal(
                 (
                     await importStudentHistory(
                         { prisma },
@@ -197,8 +197,8 @@ test(
                             input: { ...input, student: { ra: "123456" } }
                         }
                     )
-                )._unsafeUnwrapErr(),
-                { kind: "ra-mismatch" }
+                ).isOk(),
+                true
             );
             await prisma.user.update({
                 where: { id: user.id },

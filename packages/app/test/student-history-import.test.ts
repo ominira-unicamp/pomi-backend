@@ -105,34 +105,17 @@ test("imports an enrolled course attempt without a Student", async () => {
     });
 });
 
-test("history failures remain local and translate to the existing public problems", async () => {
+test("history import rejects only a missing user", async () => {
     const { toStudentHistoryImportProblem } =
         await import("#/modules/planning/student-history-import/StudentHistoryImport.problems.js");
-    for (const [user, kind, type] of [
-        [null, "user-not-found", "resource-not-found"],
-        [
-            { student: { ra: "654321" } },
-            "ra-mismatch",
-            "invalid-student-history-import"
-        ]
-    ] as const) {
-        const service = createStudentHistoryImportService({
-            prisma: { user: { findUnique: async () => user } } as never
-        });
-        const failure = (
-            await service.import(1, enrolledHistory)
-        )._unsafeUnwrapErr();
-        assert.equal(failure.kind, kind);
-        const problem = toStudentHistoryImportProblem(failure);
-        assert.equal(problem.type, `urn:pomi:problem:${type}`);
-        if ("fields" in problem)
-            assert.deepEqual(problem.fields, [
-                {
-                    code: "INVALID_VALUE",
-                    path: ["student", "ra"],
-                    message:
-                        "O RA do documento não corresponde ao vínculo acadêmico do usuário solicitado."
-                }
-            ]);
-    }
+    const user = null;
+    const service = createStudentHistoryImportService({
+        prisma: { user: { findUnique: async () => user } } as never
+    });
+    const failure = (
+        await service.import(1, enrolledHistory)
+    )._unsafeUnwrapErr();
+    assert.equal(failure.kind, "user-not-found");
+    const problem = toStudentHistoryImportProblem(failure);
+    assert.equal(problem.type, "urn:pomi:problem:resource-not-found");
 });

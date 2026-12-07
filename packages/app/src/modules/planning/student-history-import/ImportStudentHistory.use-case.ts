@@ -4,9 +4,7 @@ import { planStudentHistoryImport } from "./StudentHistoryImport.rules.js";
 import type { ImportStudentHistoryInput } from "./StudentHistoryImport.schemas.js";
 export type { ImportStudentHistoryInput } from "./StudentHistoryImport.schemas.js";
 
-export type ImportStudentHistoryFailure =
-    | { kind: "user-not-found" }
-    | { kind: "ra-mismatch" };
+export type ImportStudentHistoryFailure = { kind: "user-not-found" };
 
 export async function importStudentHistory(
     { prisma }: { prisma: DatabaseClient },
@@ -14,15 +12,12 @@ export async function importStudentHistory(
 ) {
     const user = await prisma.user.findUnique({
         where: { id: userId },
-        select: { student: { select: { ra: true } } }
+        select: { id: true }
     });
     if (!user)
         return err<never, ImportStudentHistoryFailure>({
             kind: "user-not-found"
         });
-    if (user.student && user.student.ra !== input.student.ra)
-        return err<never, ImportStudentHistoryFailure>({ kind: "ra-mismatch" });
-
     const periodKeys = input.semesters.map((item) => ({
         year: item.year,
         yearPeriod: item.yearPeriod
