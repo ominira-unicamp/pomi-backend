@@ -161,7 +161,16 @@ export async function injectCatalogDisciplinesSnapshot(
                 phase: "all",
                 strict: true,
                 additionalSourceIssues: manifest.issues ?? [],
-                reconcileMissingCatalogCourses: !options.flexible,
+                reconcileMissingCatalogCourses:
+                    !options.flexible ||
+                    (manifest.status === "COMPLETE" &&
+                        !(manifest.issues ?? []).some(
+                            (issue) =>
+                                typeof issue === "object" &&
+                                issue !== null &&
+                                (issue as { blocksCompleteness?: unknown })
+                                    .blocksCompleteness !== false
+                        )),
                 onReport: (value) => {
                     report = value;
                     options.onReport?.(value);

@@ -32,7 +32,8 @@ test(
             "ZY908",
             "ZY910",
             "ZY911",
-            "ZY912"
+            "ZY912",
+            "ZY913"
         ];
         let ownsFixtures = false;
         const snapshotIds: string[] = [];
@@ -67,8 +68,14 @@ test(
             {
                 dryRun = false,
                 issues = [],
-                year = 2398
-            }: { dryRun?: boolean; issues?: unknown[]; year?: number } = {}
+                year = 2398,
+                expectedPreviewPath
+            }: {
+                dryRun?: boolean;
+                issues?: unknown[];
+                year?: number;
+                expectedPreviewPath?: string;
+            } = {}
         ) => {
             const runId = randomUUID();
             const reportPath = join(directory, runId + ".json");
@@ -101,10 +108,11 @@ test(
                         mode: "inject"
                     }
                 },
-                { flexible: true, dryRun, reportPath }
+                { flexible: true, dryRun, reportPath, expectedPreviewPath }
             );
             return {
                 runId,
+                reportPath,
                 report: JSON.parse(await readFile(reportPath, "utf8"))
             };
         };
@@ -181,16 +189,34 @@ test(
                     blocksCompleteness: true
                 }
             ];
-            const baseline = await db.dataAuditEvent.count();
+            let baseline = await db.dataAuditEvent.count();
             const preview = await run(data, { dryRun: true, issues });
             assert.equal(preview.report.outcome, "preview");
+            assert.equal(await db.dataAuditEvent.count(), baseline);
+            await db.course.update({
+                where: { code: "ZY901" },
+                data: { credits: 9 }
+            });
+            await assert.rejects(
+                run(data, { issues, expectedPreviewPath: preview.reportPath }),
+                /Preview inválido ou desatualizado/
+            );
+            await db.course.update({
+                where: { code: "ZY901" },
+                data: { credits: 8 }
+            });
+            baseline = await db.dataAuditEvent.count();
             assert.equal(
                 await db.course.count({ where: { code: { in: codes } } }),
                 1
             );
             assert.equal(await db.catalog.count({ where: { year: 2398 } }), 0);
             assert.equal(await db.dataAuditEvent.count(), baseline);
-            const first = await run(data, { issues });
+            const applyPreview = await run(data, { dryRun: true, issues });
+            const first = await run(data, {
+                issues,
+                expectedPreviewPath: applyPreview.reportPath
+            });
             assert.ok(
                 (await db.dataAuditEvent.count({
                     where: { runId: first.runId }
@@ -225,10 +251,23 @@ test(
                 }),
                 { name: "Nome mais recente", credits: 8 }
             );
+            assert.equal(
+                await db.catalogCourse
+                    .findFirstOrThrow({
+                        where: {
+                            course: { code: "ZY901" },
+                            catalog: { year: 2398 }
+                        },
+                        select: { credits: true }
+                    })
+                    .then(({ credits }) => credits),
+                6
+            );
             const annual = await db.catalogCourse.findFirstOrThrow({
                 where: { course: { code: "ZY904" } },
                 include: { prerequisites: { include: { items: true } } }
             });
+            assert.equal(annual.credits, 4);
             assert.equal(annual.finalExam, false);
             assert.equal(annual.minimumAttendancePercent, 0);
             assert.equal(annual.syllabus, "Parágrafo um.\nParágrafo dois.");
@@ -457,6 +496,74 @@ test(
                 if (partial || missing)
                     assert.equal(persisted.publishedAt, null);
             }
+            const catalog = await db.catalog.findUniqueOrThrow({
+                where: { year: 2398 }
+            });
+            const existingPrerequisiteCourse = await db.course.create({
+                data: { code: "ZY913", name: "Disciplina ZY913", credits: 4 }
+            });
+            const existingPrerequisiteCatalogCourse =
+                await db.catalogCourse.create({
+                    data: {
+                        catalogId: catalog.id,
+                        courseId: existingPrerequisiteCourse.id,
+                        name: "Disciplina ZY913"
+                    }
+                });
+            injectionDatabase = db.$extends({
+                query: {
+                    catalogCoursePrerequisiteGroup: {
+                        async create() {
+                            throw new Error("Falha deliberada na relação");
+                        }
+                    }
+                }
+            }) as unknown as typeof db;
+            const relationUpdate = course("ZY913", 5, {
+                any: [
+                    {
+                        all: [
+                            {
+                                type: "course",
+                                code: "ZY901",
+                                fulfillment: "FULL"
+                            }
+                        ]
+                    }
+                ]
+            });
+            const repairPreview = await run([relationUpdate], {
+                dryRun: true
+            });
+            assert.equal(repairPreview.report.outcome, "preview");
+            const repair = await run([relationUpdate], {
+                expectedPreviewPath: repairPreview.reportPath
+            });
+            assert.equal(repair.report.outcome, "applied");
+            assert.equal(repair.report.relationshipIssues.length, 1);
+            assert.equal(repair.report.relationshipIssues[0].code, "ZY913");
+            assert.equal(
+                repair.report.relationshipIssues[0].issue,
+                "Falha deliberada na relação"
+            );
+            assert.equal(
+                await db.catalogCourse
+                    .findUniqueOrThrow({
+                        where: { id: existingPrerequisiteCatalogCourse.id },
+                        select: { credits: true }
+                    })
+                    .then(({ credits }) => credits),
+                5
+            );
+            assert.equal(
+                await db.catalogCoursePrerequisiteGroup.count({
+                    where: {
+                        catalogCourseId: existingPrerequisiteCatalogCourse.id
+                    }
+                }),
+                0
+            );
+            injectionDatabase = db;
         } finally {
             if (ownsFixtures) {
                 await db.dataSnapshot.deleteMany({

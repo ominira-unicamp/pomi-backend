@@ -1,6 +1,7 @@
 import { extendZodWithOpenApi } from "@asteasolutions/zod-to-openapi";
 import { YearPeriodSchema } from "@pomi/api-core";
 import z from "zod";
+
 extendZodWithOpenApi(z);
 
 const historyCourseStatusSchema = z
@@ -11,7 +12,9 @@ const historyCourseStatusSchema = z
         "APPROVED_BY_PROFICIENCY",
         "DROPPED",
         "FAILED_BY_ATTENDANCE",
-        "SUFFICIENT"
+        "SUFFICIENT",
+        "INSUFFICIENT",
+        "FAILED_BY_GRADE"
     ])
     .openapi("HistoryCourseStatus", {
         "x-pomi-schema": {
@@ -27,6 +30,9 @@ const course = z.object({
     grade: z.number().min(0).max(10).nullable(),
     workloadHours: z.number().int().nonnegative().nullable(),
     credits: z.number().int().nonnegative().nullable(),
+    origin: z
+        .enum(["UNKNOWN", "REGULAR", "PROFICIENCY", "CREDIT_TRANSFER"])
+        .optional(),
     status: historyCourseStatusSchema
 });
 

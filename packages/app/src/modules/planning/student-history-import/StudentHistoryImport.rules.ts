@@ -9,7 +9,9 @@ export type HistoryStatus =
     | "APPROVED_BY_PROFICIENCY"
     | "DROPPED"
     | "FAILED_BY_ATTENDANCE"
-    | "SUFFICIENT";
+    | "SUFFICIENT"
+    | "INSUFFICIENT"
+    | "FAILED_BY_GRADE";
 export type HistorySemester = {
     year: number;
     yearPeriod: YearPeriod;
@@ -18,6 +20,8 @@ export type HistorySemester = {
         classCode?: string | null;
         status: HistoryStatus;
         grade: number | null;
+        credits?: number | null;
+        origin?: "UNKNOWN" | "REGULAR" | "PROFICIENCY" | "CREDIT_TRANSFER";
     }[];
 };
 type Warning = {
@@ -30,12 +34,18 @@ function statusAllowed(evaluation: EvaluationMode, status: HistoryStatus) {
     if (status === "ENROLLED") return true;
     if (status === "APPROVED_BY_PROFICIENCY") return true;
     if (status === "DROPPED") return true;
-    if (evaluation === "CONCEPT") return status === "SUFFICIENT";
+    if (evaluation === "CONCEPT")
+        return ["SUFFICIENT", "INSUFFICIENT"].includes(status);
     if (evaluation === "ATTENDANCE")
         return ["APPROVED_BY_ATTENDANCE", "FAILED_BY_ATTENDANCE"].includes(
             status
         );
-    return ["APPROVED", "FAILED_BY_ATTENDANCE"].includes(status);
+    return [
+        "APPROVED",
+        "APPROVED_BY_ATTENDANCE",
+        "FAILED_BY_GRADE",
+        "FAILED_BY_ATTENDANCE"
+    ].includes(status);
 }
 export function planStudentHistoryImport(
     semesters: readonly HistorySemester[],
@@ -86,10 +96,10 @@ export function planStudentHistoryImport(
     const rows: Array<{
         courseId: number;
         studyPeriodId: number;
-        evaluationMode: EvaluationMode;
         status: HistoryStatus;
         grade: number | null;
         classId: number | null | undefined;
+        origin?: "UNKNOWN" | "REGULAR" | "PROFICIENCY" | "CREDIT_TRANSFER";
     }> = [];
     const seen = new Set<string>();
     for (const semester of semesters) {
@@ -181,9 +191,11 @@ export function planStudentHistoryImport(
             rows.push({
                 courseId: persistedCourse.id,
                 studyPeriodId: period.id,
-                evaluationMode: evaluation,
                 status: course.status,
                 grade: course.grade,
+                ...(course.origin !== undefined
+                    ? { origin: course.origin }
+                    : {}),
                 classId:
                     course.classCode === undefined
                         ? undefined

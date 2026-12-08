@@ -691,6 +691,7 @@ model CatalogCourse {
   courseId Int
 
   name          String
+  credits       Int?
   coordinator   Coordinator? @relation(fields: [coordinatorId], references: [id])
   coordinatorId Int?
 
@@ -1501,19 +1502,29 @@ model BotGrant {
   @@schema("app")
 }
 
+enum AcademicOccurrenceOrigin {
+  UNKNOWN
+  REGULAR
+  PROFICIENCY
+  CREDIT_TRANSFER
+
+  @@schema("app")
+}
+
 model StudentCourseAttempt {
-  id             Int                        @id @default(autoincrement())
-  course         Course                     @relation(fields: [courseId], references: [id])
-  courseId       Int
-  studyPeriod    StudyPeriod?               @relation(fields: [studyPeriodId], references: [id])
-  studyPeriodId  Int?
-  class          Class?                     @relation(fields: [classId], references: [id], onDelete: SetNull)
-  classId        Int?
-  evaluationMode CourseEvaluationMode
-  status         StudentCourseAttemptStatus
-  grade          Decimal?
-  createdAt      DateTime                   @default(now())
-  updatedAt      DateTime                   @updatedAt
+  id                    Int                        @id @default(autoincrement())
+  course                Course                     @relation(fields: [courseId], references: [id])
+  courseId              Int
+  studyPeriod           StudyPeriod?               @relation(fields: [studyPeriodId], references: [id])
+  studyPeriodId         Int?
+  class                 Class?                     @relation(fields: [classId], references: [id], onDelete: SetNull)
+  classId               Int?
+  status                StudentCourseAttemptStatus
+  grade                 Decimal?
+  origin                AcademicOccurrenceOrigin   @default(UNKNOWN)
+  isFromOtherAdmission  Boolean                    @default(false)
+  createdAt             DateTime                   @default(now())
+  updatedAt             DateTime                   @updatedAt
 
   absences StudentAbsence[]
   userId   Int

@@ -9,7 +9,13 @@ export const prismaStudentCourseFieldSelection = {
                 code: true,
                 name: true,
                 credits: true,
-                unit: selectIdCode
+                unit: selectIdCode,
+                catalogCourses: {
+                    select: {
+                        evaluation: true,
+                        catalog: { select: { year: true } }
+                    }
+                }
             }
         },
         studyPeriod: {

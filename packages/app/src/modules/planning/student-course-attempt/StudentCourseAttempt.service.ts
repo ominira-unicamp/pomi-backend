@@ -43,9 +43,10 @@ type AttemptInput = Pick<
     | "courseId"
     | "studyPeriodId"
     | "classId"
-    | "evaluationMode"
     | "status"
     | "grade"
+    | "origin"
+    | "isFromOtherAdmission"
 >;
 
 const attemptWhere = prismaWhereFor<MyPrisma.StudentCourseAttemptWhereInput>();
@@ -133,7 +134,7 @@ async function validateAttempt(
             ? undefined
             : prisma.studyPeriod.findUnique({
                   where: { id: input.studyPeriodId },
-                  select: { id: true }
+                  select: { id: true, year: true }
               }),
         input.classId == null
             ? undefined
@@ -150,13 +151,13 @@ async function validateAttempt(
         (input.studyPeriodId == null || !!period) &&
         (input.classId == null || !!classData);
     const catalogCourse =
-        referencesValid &&
-        input.status !== "APPROVED_BY_PROFICIENCY" &&
-        classData
+        referencesValid && (classData || period)
             ? await prisma.catalogCourse.findFirst({
                   where: {
-                      courseId: classData.courseId,
-                      catalog: { year: classData.studyPeriod.year },
+                      courseId: input.courseId,
+                      catalog: {
+                          year: classData?.studyPeriod.year ?? period?.year
+                      },
                       evaluation: { not: null }
                   },
                   select: { evaluation: true }
@@ -249,9 +250,14 @@ export function createStudentCourseAttemptService({
                     courseId: input.courseId,
                     classId: input.classId ?? null,
                     studyPeriodId: validation.studyPeriodId,
-                    evaluationMode: validation.evaluationMode,
                     status: input.status,
-                    grade: input.grade ?? null
+                    grade: input.grade ?? null,
+                    origin:
+                        input.origin ??
+                        (input.status === "APPROVED_BY_PROFICIENCY"
+                            ? "PROFICIENCY"
+                            : "UNKNOWN"),
+                    isFromOtherAdmission: input.isFromOtherAdmission ?? false
                 }
             });
             return ok(attemptPresenter.build(attempt));
@@ -265,12 +271,8 @@ export function createStudentCourseAttemptService({
                 courseId: existing.courseId,
                 studyPeriodId: existing.studyPeriodId,
                 classId: existing.classId,
-                evaluationMode:
-                    input.evaluationMode ??
-                    (input.classId !== undefined &&
-                    input.classId !== existing.classId
-                        ? undefined
-                        : existing.evaluationMode),
+                origin: existing.origin,
+                isFromOtherAdmission: existing.isFromOtherAdmission,
                 status: existing.status,
                 grade: existing.grade === null ? null : Number(existing.grade),
                 ...input
@@ -302,9 +304,10 @@ export function createStudentCourseAttemptService({
                 data: {
                     classId: next.classId,
                     studyPeriodId: validation.studyPeriodId,
-                    evaluationMode: validation.evaluationMode,
                     status: next.status,
-                    grade: next.grade ?? null
+                    grade: next.grade ?? null,
+                    origin: next.origin,
+                    isFromOtherAdmission: next.isFromOtherAdmission
                 }
             });
             return ok(attemptPresenter.build(attempt));

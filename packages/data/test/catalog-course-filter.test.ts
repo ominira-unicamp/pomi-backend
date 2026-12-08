@@ -196,7 +196,7 @@ test("compiles catalog course sorting before Prisma pagination", async () => {
         page: 2,
         pageSize: 10,
         sort: [
-            { field: "credits", direction: "desc" },
+            { field: "catalogYear", direction: "desc" },
             { field: "name", direction: "asc" }
         ]
     });
@@ -223,7 +223,7 @@ test("compiles catalog course sorting before Prisma pagination", async () => {
                 }
             },
             orderBy: [
-                { course: { credits: "desc" } },
+                { catalog: { year: "desc" } },
                 { name: "asc" },
                 { id: "asc" }
             ],
@@ -248,4 +248,26 @@ test("rejects the removed flat catalog course query parameters", () => {
     ]) {
         assert.equal(IO.list.request.safeParse({ query }).success, false);
     }
+});
+
+test("ordena por crédito efetivo no caminho SQL", async () => {
+    const queries: Array<{ sql: string }> = [];
+    const service = createCatalogCourseService({
+        prisma: {
+            $transaction: async function (
+                action: (client: unknown) => Promise<unknown>
+            ) {
+                return action(this);
+            },
+            $queryRaw: async (query: { sql: string }) => {
+                queries.push(query);
+                return queries.length === 1 ? [{ total: 0n }] : [];
+            },
+            catalogCourse: { findMany: async () => [] }
+        } as never
+    });
+
+    await service.list({ sort: [{ field: "credits", direction: "desc" }] });
+
+    assert.match(queries[1].sql, /COALESCE\(lc\."credits", c\."credits"\)/);
 });

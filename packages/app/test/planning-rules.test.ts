@@ -222,6 +222,7 @@ const permitted: Record<EvaluationMode, readonly AttemptStatus[]> = {
         "ENROLLED",
         "DROPPED",
         "APPROVED",
+        "APPROVED_BY_ATTENDANCE",
         "FAILED_BY_GRADE",
         "APPROVED_BY_PROFICIENCY",
         "FAILED_BY_ATTENDANCE"
@@ -305,23 +306,9 @@ test("attempt validation preserves reference precedence and catalog-defined asse
         courseFound: true,
         periodFound: true,
         classData: { courseId: 1, studyPeriod: { id: 3, year: 2026 } },
-        catalogCourse: { evaluation: "ATTENDANCE" as const }
+        catalogCourse: { evaluation: "GRADE_AND_ATTENDANCE" as const }
     };
     assert.ok(validateAttemptFacts(input, facts).isErr());
-    const overridden = validateAttemptFacts(
-        {
-            ...input,
-            status: "APPROVED_BY_ATTENDANCE",
-            evaluationMode: "CONCEPT"
-        },
-        facts
-    );
-    assert.ok(overridden.isErr());
-    if (overridden.isErr())
-        assert.deepEqual(
-            overridden.error.fields.map((issue) => issue.path),
-            [["evaluationMode"]]
-        );
     const valid = validateAttemptFacts(
         { ...input, status: "APPROVED_BY_ATTENDANCE" },
         facts
@@ -435,17 +422,17 @@ test("absence and professor rules preserve reference precedence", () => {
     if (allowed.isOk()) assert.equal(allowed.value.eligible, true);
 });
 
-test("attempts without a class retain explicit assessment and optional period rules", () => {
+test("attempts without a class derive assessment from the period catalog", () => {
     const facts = {
         courseFound: true,
         periodFound: true,
-        classData: undefined
+        classData: undefined,
+        catalogCourse: { evaluation: "GRADE_AND_ATTENDANCE" as const }
     };
     const valid = validateAttemptFacts(
         {
             courseId: 1,
             status: "ENROLLED",
-            evaluationMode: "GRADE_AND_ATTENDANCE",
             studyPeriodId: 4
         },
         facts
@@ -456,9 +443,6 @@ test("attempts without a class retain explicit assessment and optional period ru
         validateAttemptFacts({ courseId: 1, status: "ENROLLED" }, facts).isErr()
     );
     assert.ok(
-        validateAttemptFacts(
-            { courseId: 1, status: "APPROVED", evaluationMode: "CONCEPT" },
-            facts
-        ).isErr()
+        validateAttemptFacts({ courseId: 1, status: "APPROVED" }, facts).isErr()
     );
 });

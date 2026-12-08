@@ -100,6 +100,7 @@ export function createCatalogCourseService({
         async list(query) {
             const pagination = resolvePagination(query, unpaginatedByDefault);
             if (
+                (query.sort ?? []).some((term) => term.field === "credits") ||
                 (query.filter ?? []).some(
                     (expression) =>
                         expression.operator === "contains" &&

@@ -122,3 +122,8 @@ test("ausência de declaração de pré-requisitos não equivale a expressão va
         undefined
     );
 });
+
+test("classifica zero créditos como metadado válido", () => {
+    const rows = classifyFlexibleCatalogSources([catalog(0)], []);
+    assert.equal(rows[0].validMetadata, true);
+});

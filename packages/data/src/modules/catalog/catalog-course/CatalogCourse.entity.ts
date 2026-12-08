@@ -110,7 +110,7 @@ function buildCatalogCourseEntity(
         courseId: data.courseId,
         code: course.code,
         name: data.name,
-        credits: course.credits,
+        credits: data.credits ?? course.credits,
         coordinator,
         workload: {
             theoreticalHours: data.theoreticalHours,

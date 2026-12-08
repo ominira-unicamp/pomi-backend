@@ -10,6 +10,11 @@ import {
     withAuditTransaction,
     type InjectionAuditContext
 } from "../audit-context.js";
+import {
+    assertCatalogPreview,
+    catalogInputSha256,
+    lockCatalogState
+} from "./CatalogReinjectionGuard.js";
 import type { InjectionContext } from "./InjectionTypes.js";
 import { legacyCourseCode, normalizeCourseCode } from "./course-code.js";
 import { unwrapScrapeData } from "./scrape-input.js";
@@ -24,6 +29,7 @@ export type CatalogDisciplinesInjectionOptions = {
     dryRun?: boolean;
     flexible?: boolean;
     reportPath?: string;
+    expectedPreviewPath?: string;
     onReport?: (report: FlexibleCatalogReport) => void;
     additionalSourceIssues?: unknown[];
 };
@@ -208,6 +214,7 @@ export async function injectCatalogDisciplines(
         dryRun = false,
         flexible = false,
         reportPath,
+        expectedPreviewPath,
         onReport,
         additionalSourceIssues = []
     }: CatalogDisciplinesInjectionOptions = {}
@@ -239,10 +246,7 @@ export async function injectCatalogDisciplines(
         ...additionalSourceIssues
     ];
     if (flexible) {
-        if (phase !== "all" || reconcileMissingCatalogCourses)
-            throw new Error(
-                "Modo flexível exige fase all sem reconciliação destrutiva"
-            );
+        if (phase !== "all") throw new Error("Modo flexível exige fase all");
         const report = await injectFlexibleCatalogDisciplines(
             {
                 prisma,
@@ -253,7 +257,14 @@ export async function injectCatalogDisciplines(
             },
             catalogs,
             scrapeIssues,
-            { transactionTimeout, transactionMaxWait, dryRun, reportPath }
+            {
+                transactionTimeout,
+                transactionMaxWait,
+                dryRun,
+                reportPath,
+                expectedPreviewPath,
+                reconcileMissingCatalogCourses
+            }
         );
         onReport?.(report);
         return;
@@ -510,6 +521,7 @@ async function injectCatalogPhase(context: PhaseContext) {
             catalogId: true,
             courseId: true,
             name: true,
+            credits: true,
             coordinatorId: true,
             theoreticalHours: true,
             practicalHours: true,
@@ -572,7 +584,11 @@ async function injectCatalogPhase(context: PhaseContext) {
                     throw issue("Disciplina sem código, nome ou catálogo", {
                         code: source.code
                     });
-                if (source.discipline.credits === null)
+                if (
+                    !Number.isInteger(source.discipline.credits) ||
+                    (source.discipline.credits as number) < 0 ||
+                    (source.discipline.credits as number) > 2147483647
+                )
                     throw issue("Disciplina sem créditos", {
                         code: source.code
                     });
@@ -581,7 +597,7 @@ async function injectCatalogPhase(context: PhaseContext) {
                     existingCourse &&
                     courseCreditsDiffer(
                         existingCourse.credits,
-                        source.discipline.credits
+                        source.discipline.credits as number
                     )
                 )
                     context.logger.warn(
@@ -605,7 +621,8 @@ async function injectCatalogPhase(context: PhaseContext) {
                         ? source.discipline.name.trim()
                         : existingCourse!.name,
                     credits:
-                        existingCourse?.credits ?? source.discipline.credits,
+                        existingCourse?.credits ??
+                        (source.discipline.credits as number),
                     ...(existingCourse?.unitId != null
                         ? { unitId: existingCourse.unitId }
                         : {})
@@ -708,6 +725,7 @@ async function injectCatalogPhase(context: PhaseContext) {
                 }
                 const data = {
                     name: source.discipline.name.trim(),
+                    credits: source.discipline.credits,
                     coordinatorId,
                     ...source.discipline.workload,
                     offeringPeriod: period(source.discipline.offeringPeriod),
@@ -979,7 +997,10 @@ function canonicalGroups(groups: Array<{ items: PrerequisiteItem[] }>) {
         .sort();
 }
 
-async function injectRelationshipsPhase(context: PhaseContext) {
+async function injectRelationshipsPhase(
+    context: PhaseContext,
+    report?: FlexibleCatalogReport
+) {
     await ensureCatalogs(context);
     const database = phaseDatabase(context);
     const sources = sourcesOf(context.catalogs);
@@ -1132,7 +1153,13 @@ async function injectRelationshipsPhase(context: PhaseContext) {
                 );
                 await tx.$executeRawUnsafe(`RELEASE SAVEPOINT ${savepoint}`);
                 skipped += 1;
-                context.errors.push(error);
+                if (report)
+                    report.relationshipIssues.push({
+                        year: source.catalog.year,
+                        code: source.code,
+                        issue: error instanceof Error ? error.message : error
+                    });
+                else context.errors.push(error);
                 context.logger.warn(
                     {
                         err: error,
@@ -1151,11 +1178,19 @@ async function injectRelationshipsPhase(context: PhaseContext) {
 export type FlexibleCatalogReport = {
     runId: string;
     dryRun: boolean;
+    inputSha256: string;
+    databaseBeforeSha256?: string;
+    databaseAfterSha256?: string;
     outcome: "prepared" | "preview" | "applied" | "failed";
     inputPath: string;
     snapshotId?: string;
     years: number[];
     sourceIssues: unknown[];
+    relationshipIssues: Array<{
+        year: number;
+        code: string;
+        issue: unknown;
+    }>;
     records: Array<{
         year: number;
         code: string;
@@ -1274,6 +1309,7 @@ export function classifyFlexibleCatalogSources(
             /\p{L}/u.test(source.discipline.name) &&
             Number.isInteger(source.discipline.credits) &&
             (source.discipline.credits as number) >= 0 &&
+            (source.discipline.credits as number) <= 2147483647 &&
             !reasons.some(
                 (value) =>
                     /\.(?:code|name|credits)$/.test(String(value.path ?? "")) ||
@@ -1293,6 +1329,8 @@ async function injectFlexibleCatalogDisciplines(
         transactionMaxWait: number;
         dryRun: boolean;
         reportPath?: string;
+        expectedPreviewPath?: string;
+        reconcileMissingCatalogCourses: boolean;
     }
 ): Promise<FlexibleCatalogReport> {
     const classified = classifyFlexibleCatalogSources(catalogs, sourceIssues);
@@ -1307,11 +1345,17 @@ async function injectFlexibleCatalogDisciplines(
     const report: FlexibleCatalogReport = {
         runId: context.runId,
         dryRun: options.dryRun,
+        inputSha256: catalogInputSha256({
+            catalogs,
+            sourceIssues,
+            snapshotId: context.auditContext.snapshotId
+        }),
         outcome: "prepared",
         inputPath: context.inputPath,
         snapshotId: context.auditContext.snapshotId,
         years: catalogs.map((catalog) => catalog.year),
         sourceIssues,
+        relationshipIssues: [],
         records: [],
         creditConflicts: [],
         changes: []
@@ -1320,6 +1364,13 @@ async function injectFlexibleCatalogDisciplines(
         throw new Error(
             "Modo flexível exige caminho de relatório por execução"
         );
+    const expectedPreview = options.expectedPreviewPath
+        ? (JSON.parse(
+              await readFile(options.expectedPreviewPath, "utf8")
+          ) as FlexibleCatalogReport)
+        : undefined;
+    if (expectedPreview && options.dryRun)
+        throw new Error("--expected-preview exige aplicação");
     await writeFile(
         options.reportPath,
         JSON.stringify(report, null, 2) + "\n",
@@ -1330,6 +1381,14 @@ async function injectFlexibleCatalogDisciplines(
             context.prisma,
             context.auditContext,
             async (transaction) => {
+                report.databaseBeforeSha256 =
+                    await lockCatalogState(transaction);
+                if (expectedPreview)
+                    assertCatalogPreview(
+                        expectedPreview,
+                        report.inputSha256,
+                        report.databaseBeforeSha256
+                    );
                 const base: PhaseContext = {
                     prisma: context.prisma,
                     auditContext: context.auditContext,
@@ -1450,12 +1509,30 @@ async function injectFlexibleCatalogDisciplines(
                         reasons
                     });
                 }
-                const annual = { ...base, catalogs: selectCatalogs(accepted) };
+                const reconcileMissingCatalogCourses =
+                    Boolean(options.reconcileMissingCatalogCourses) &&
+                    accepted.length === classified.length &&
+                    classified.every((item) => item.reasons.length === 0);
+                const annual = {
+                    ...base,
+                    catalogs: selectCatalogs(accepted),
+                    reconcileMissingCatalogCourses
+                };
                 await injectCatalogPhase(annual);
-                await injectRelationshipsPhase(annual);
+                await injectRelationshipsPhase(annual, report);
                 if (base.errors.length)
                     throw new Error(
                         "Falha inesperada ao persistir registros anuais; lote revertido"
+                    );
+                report.databaseAfterSha256 =
+                    await lockCatalogState(transaction);
+                if (
+                    expectedPreview &&
+                    expectedPreview.databaseAfterSha256 !==
+                        report.databaseAfterSha256
+                )
+                    throw new Error(
+                        "Resultado divergiu do preview; transação revertida"
                     );
                 await writeFile(
                     options.reportPath!,
@@ -1500,6 +1577,7 @@ async function injectFlexibleCatalogDisciplines(
             pending: report.records.filter((item) => item.annual === "pending")
                 .length,
             creditConflicts: report.creditConflicts.length,
+            relationshipIssues: report.relationshipIssues.length,
             reportPath: options.reportPath
         },
         "Importação flexível de disciplinas concluída"

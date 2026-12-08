@@ -297,8 +297,7 @@ test(
                     userId: owner.user!.id,
                     courseId,
                     classId,
-                    status: "APPROVED",
-                    evaluationMode: "GRADE_AND_ATTENDANCE"
+                    status: "APPROVED"
                 }
             });
             const evaluationData = {

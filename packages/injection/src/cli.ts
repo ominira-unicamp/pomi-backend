@@ -255,15 +255,29 @@ program
         "--report <path>",
         "grava relatório estruturado da importação flexível"
     )
+    .option(
+        "--expected-preview <path>",
+        "exige fonte e banco idênticos ao preview"
+    )
     .action(
         async (
             snapshotDirectory: string,
-            options: { apply: boolean; flexible: boolean; report?: string }
+            options: {
+                apply: boolean;
+                flexible: boolean;
+                report?: string;
+                expectedPreview?: string;
+            }
         ) => {
             if (options.flexible && !options.report)
                 throw new Error(
                     "Modo flexível exige --report para rastrear pendências"
                 );
+            if (
+                options.expectedPreview &&
+                (!options.apply || !options.flexible)
+            )
+                throw new Error("--expected-preview exige --apply --flexible");
             loadInjectionEnv();
             const runId = randomUUID();
             const database = createDatabaseClient(
@@ -297,6 +311,9 @@ program
                         transactionMaxWait: 60_000,
                         dryRun: !options.apply,
                         flexible: options.flexible,
+                        expectedPreviewPath: options.expectedPreview
+                            ? resolve(options.expectedPreview)
+                            : undefined,
                         reportPath: options.report
                             ? resolve(options.report)
                             : undefined

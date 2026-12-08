@@ -8,7 +8,6 @@ export type AttemptFactsInput = {
     courseId: number;
     studyPeriodId?: number | null;
     classId?: number | null;
-    evaluationMode?: EvaluationMode;
     status: AttemptStatus;
     grade?: number | null;
 };
@@ -45,6 +44,7 @@ function evaluationIssues(
             "ENROLLED",
             "DROPPED",
             "APPROVED",
+            "APPROVED_BY_ATTENDANCE",
             "APPROVED_BY_PROFICIENCY",
             "FAILED_BY_GRADE",
             "FAILED_BY_ATTENDANCE"
@@ -143,22 +143,33 @@ function resolveAttempt(
         };
 
     if (!classData) {
-        if (!input.evaluationMode)
+        if (input.studyPeriodId == null)
             return {
                 kind: "invalid",
                 fields: [
                     requiredField(
-                        ["evaluationMode"],
-                        "Uma tentativa sem turma exige a modalidade de avaliação."
+                        ["studyPeriodId"],
+                        "Uma tentativa sem turma exige um período letivo."
                     )
                 ]
             };
-        const evaluationFields = evaluationIssues(input, input.evaluationMode);
+        if (!catalogCourse?.evaluation)
+            return {
+                kind: "invalid",
+                fields: [
+                    invalidField(
+                        ["studyPeriodId"],
+                        "A disciplina não possui modalidade de avaliação cadastrada no catálogo do ano do período."
+                    )
+                ]
+            };
+        const evaluationMode = catalogCourse.evaluation;
+        const evaluationFields = evaluationIssues(input, evaluationMode);
         return evaluationFields.length > 0
             ? { kind: "invalid", fields: evaluationFields }
             : {
                   kind: "valid",
-                  evaluationMode: input.evaluationMode,
+                  evaluationMode,
                   studyPeriodId: input.studyPeriodId ?? null
               };
     }
@@ -190,13 +201,6 @@ function resolveAttempt(
         );
     if (invalid.length > 0) return { kind: "invalid", fields: invalid };
     const evaluationMode = catalogCourse!.evaluation!;
-    if (input.evaluationMode && input.evaluationMode !== evaluationMode)
-        invalid.push(
-            invalidField(
-                ["evaluationMode"],
-                "A modalidade de uma tentativa com turma é definida pelo catálogo da turma."
-            )
-        );
     invalid.push(...evaluationIssues(input, evaluationMode));
     return invalid.length > 0
         ? { kind: "invalid", fields: invalid }

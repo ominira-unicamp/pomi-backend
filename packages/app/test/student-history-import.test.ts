@@ -99,9 +99,9 @@ test("imports an enrolled course attempt without a Student", async () => {
         courseId: 20,
         studyPeriodId: null,
         classId: 30,
-        evaluationMode: "GRADE_AND_ATTENDANCE",
         status: "ENROLLED",
-        grade: null
+        grade: null,
+        origin: "REGULAR"
     });
 });
 
@@ -118,4 +118,101 @@ test("history import rejects only a missing user", async () => {
     assert.equal(failure.kind, "user-not-found");
     const problem = toStudentHistoryImportProblem(failure);
     assert.equal(problem.type, "urn:pomi:problem:resource-not-found");
+});
+
+test("history contracts preserve transfer provenance and numerical failures", () => {
+    const input = {
+        ...enrolledHistory,
+        semesters: [
+            {
+                ...enrolledHistory.semesters[0],
+                courses: [
+                    {
+                        ...enrolledHistory.semesters[0].courses[0],
+                        status: "FAILED_BY_GRADE",
+                        grade: 3,
+                        origin: "REGULAR"
+                    }
+                ]
+            }
+        ]
+    };
+    const parsed = IO.importHistory.request.parse({
+        path: { userId: "1" },
+        body: input
+    });
+    assert.equal(parsed.body.semesters[0].courses[0].origin, "REGULAR");
+    assert.equal(parsed.body.semesters[0].courses[0].credits, 4);
+    assert.equal(parsed.body.semesters[0].courses[0].status, "FAILED_BY_GRADE");
+});
+
+test("imported credits remain informational and are not mapped to attempts", async () => {
+    const { planStudentHistoryImport } =
+        await import("#/modules/planning/student-history-import/StudentHistoryImport.rules.js");
+    const facts = {
+        periods: [
+            { id: 10, year: 2026, yearPeriod: "SECOND_SEMESTER" as const }
+        ],
+        courses: [{ id: 20, code: "MC202" }],
+        classes: [{ id: 30, code: "A", courseId: 20, studyPeriodId: 10 }],
+        catalogCourses: [
+            {
+                courseId: 20,
+                evaluation: "GRADE_AND_ATTENDANCE" as const,
+                catalog: { year: 2026 }
+            }
+        ]
+    };
+    const result = planStudentHistoryImport(
+        [
+            {
+                ...enrolledHistory.semesters[0],
+                courses: [
+                    {
+                        ...enrolledHistory.semesters[0].courses[0],
+                        credits: null
+                    }
+                ]
+            }
+        ],
+        facts
+    );
+    assert.equal(result.rows.length, 1);
+    assert.equal("creditsOverride" in result.rows[0], false);
+});
+
+test("history import accepts attendance approval when the period catalog also grades", async () => {
+    const { planStudentHistoryImport } =
+        await import("#/modules/planning/student-history-import/StudentHistoryImport.rules.js");
+    const result = planStudentHistoryImport(
+        [
+            {
+                year: 2026,
+                yearPeriod: "SECOND_SEMESTER",
+                courses: [
+                    {
+                        code: "MC202",
+                        status: "APPROVED_BY_ATTENDANCE",
+                        grade: null
+                    }
+                ]
+            }
+        ],
+        {
+            periods: [{ id: 10, year: 2026, yearPeriod: "SECOND_SEMESTER" }],
+            courses: [{ id: 20, code: "MC202" }],
+            classes: [],
+            catalogCourses: [
+                {
+                    courseId: 20,
+                    evaluation: "GRADE_AND_ATTENDANCE",
+                    catalog: { year: 2026 }
+                }
+            ]
+        }
+    );
+
+    assert.equal(result.rows.length, 1);
+    assert.equal(result.rows[0]?.status, "APPROVED_BY_ATTENDANCE");
+    assert.deepEqual(result.warnings, []);
 });

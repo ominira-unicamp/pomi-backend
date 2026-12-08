@@ -73,6 +73,14 @@ const evaluationModeSchema = z
             publicName: "CourseEvaluationMode"
         }
     });
+export const occurrenceOriginSchema = z
+    .enum(["UNKNOWN", "REGULAR", "PROFICIENCY", "CREDIT_TRANSFER"])
+    .openapi("AcademicOccurrenceOrigin", {
+        "x-pomi-schema": {
+            kind: "value-object",
+            publicName: "AcademicOccurrenceOrigin"
+        }
+    });
 const gradeSchema = z.number().min(0).max(10).nullable();
 
 const courseAttemptCourseSchema = z
@@ -121,15 +129,17 @@ const attemptEntity = z
         id: z.number().int(),
         userId: z.number().int(),
         courseId: z.number().int(),
-        studyPeriodId: z.number().int().nullable(),
+        studyPeriodId: z.number().int(),
         classId: z.number().int().nullable(),
         evaluationMode: evaluationModeSchema,
         status: statusSchema,
         grade: z.number().nullable(),
+        origin: occurrenceOriginSchema,
+        isFromOtherAdmission: z.boolean(),
         createdAt: z.string().datetime(),
         updatedAt: z.string().datetime(),
         course: courseAttemptCourseSchema,
-        studyPeriod: courseAttemptStudyPeriodSchema.nullable(),
+        studyPeriod: courseAttemptStudyPeriodSchema,
         class: courseAttemptClassSchema.nullable()
     })
     .strict()
@@ -142,8 +152,7 @@ const attemptEntity = z
                 course: { resource: "courses", cardinality: "one" },
                 studyPeriod: {
                     resource: "studyPeriods",
-                    cardinality: "one",
-                    nullable: true
+                    cardinality: "one"
                 },
                 class: {
                     resource: "classes",
@@ -159,9 +168,10 @@ const attemptBody = z
         courseId: z.number().int(),
         studyPeriodId: z.number().int().nullable().optional(),
         classId: z.number().int().nullable().optional(),
-        evaluationMode: evaluationModeSchema.optional(),
         status: statusSchema,
-        grade: gradeSchema.optional()
+        grade: gradeSchema.optional(),
+        origin: occurrenceOriginSchema.optional(),
+        isFromOtherAdmission: z.boolean().optional()
     })
     .strict()
     .openapi("CreateStudentCourseAttemptInput", {

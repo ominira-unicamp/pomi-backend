@@ -7,7 +7,7 @@ function buildStudentCourseAttempt(
     attempt: PrismaStudentCoursePayload
 ): z.infer<typeof IO.schema> {
     const {
-        course,
+        course: { catalogCourses, ...courseData },
         user,
         userId: _userId,
         studyPeriod: storedStudyPeriod,
@@ -19,21 +19,31 @@ function buildStudentCourseAttempt(
         ...rest
     } = attempt;
     const resolvedStudyPeriod = classData?.studyPeriod ?? storedStudyPeriod;
+    if (!resolvedStudyPeriod)
+        throw new Error(
+            `Student course attempt ${attempt.id} has no study period`
+        );
+    const evaluationMode = catalogCourses.find(
+        (item) => item.catalog.year === resolvedStudyPeriod.year
+    )?.evaluation;
+    if (!evaluationMode)
+        throw new Error(
+            `Course ${courseData.id} has no evaluation for study period year ${resolvedStudyPeriod.year}`
+        );
     return {
         ...rest,
         userId: canonicalUserId(user),
-        studyPeriodId: resolvedStudyPeriod?.id ?? null,
+        studyPeriodId: resolvedStudyPeriod.id,
         grade: grade === null ? null : Number(grade),
         createdAt: createdAt.toISOString(),
         updatedAt: updatedAt.toISOString(),
-        course,
-        studyPeriod: resolvedStudyPeriod
-            ? {
-                  id: resolvedStudyPeriod.id,
-                  year: resolvedStudyPeriod.year,
-                  yearPeriod: resolvedStudyPeriod.yearPeriod
-              }
-            : null,
+        evaluationMode,
+        studyPeriod: {
+            id: resolvedStudyPeriod.id,
+            year: resolvedStudyPeriod.year,
+            yearPeriod: resolvedStudyPeriod.yearPeriod
+        },
+        course: courseData,
         class: classData
             ? {
                   id: classData.id,

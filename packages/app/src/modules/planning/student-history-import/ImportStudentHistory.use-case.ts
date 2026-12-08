@@ -107,9 +107,13 @@ export async function importStudentHistory(
                               : {
                                     studyPeriodId: row.studyPeriodId
                                 }),
-                        evaluationMode: row.evaluationMode,
                         status: row.status,
-                        grade: row.grade
+                        grade: row.grade,
+                        origin:
+                            row.origin ??
+                            (row.status === "APPROVED_BY_PROFICIENCY"
+                                ? "PROFICIENCY"
+                                : "REGULAR")
                     }
                 });
                 updated += 1;
@@ -121,9 +125,13 @@ export async function importStudentHistory(
                         studyPeriodId:
                             row.classId == null ? row.studyPeriodId : null,
                         classId: row.classId ?? null,
-                        evaluationMode: row.evaluationMode,
                         status: row.status,
-                        grade: row.grade
+                        grade: row.grade,
+                        origin:
+                            row.origin ??
+                            (row.status === "APPROVED_BY_PROFICIENCY"
+                                ? "PROFICIENCY"
+                                : "REGULAR")
                     }
                 });
                 created += 1;

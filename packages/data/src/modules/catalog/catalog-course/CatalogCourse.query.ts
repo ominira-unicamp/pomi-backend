@@ -147,7 +147,7 @@ export async function listCatalogCoursesWithTextFilters(
         catalogYear: column('cat."year"'),
         code: column('c."code"'),
         name: column('lc."name"'),
-        credits: column('c."credits"'),
+        credits: column('COALESCE(lc."credits", c."credits")'),
         id: column('lc."id"')
     };
     const ordering = resolveSort(query.sort, catalogCourseSort).map(
