@@ -7,6 +7,7 @@ import {
     invalidRequestProblem,
     withProblemInstance
 } from "../errors/ProblemDetails.js";
+import { pathSegmentToExpressPath } from "../PathSegment.js";
 import { unsupportedQueryFilterField } from "../queryFilter.js";
 import { unsupportedQuerySortField } from "../sorting.js";
 import { ZodToApiError } from "../Validation.js";
@@ -15,6 +16,11 @@ import type {
     EndpointResponsesSchema,
     ResponseEffect
 } from "./EndpointContract.js";
+import {
+    serializeJson,
+    type EndpointExecution,
+    type EndpointExecutor
+} from "./EndpointExecution.js";
 import { sendProblem } from "./problemResponse.js";
 
 export type EndpointAction<
@@ -47,7 +53,8 @@ export function buildEndpointHandler<
 >(
     contract: Contract,
     action: EndpointAction<Contract, Context>,
-    createContext: (request: Request, response: Response) => Context
+    createContext: (request: Request, response: Response) => Context,
+    executor?: EndpointExecutor
 ) {
     return async function endpointHandler(
         request: Request,
@@ -106,13 +113,25 @@ export function buildEndpointHandler<
                 response.setHeader("Connection", "close");
             }
         };
-        let result: z.infer<EndpointResponsesSchema>;
+        let result: EndpointExecution;
         try {
-            result = (await action(
-                createContext(request, response),
-                parsed.data as z.infer<Contract["request"]>,
-                { request, signal: controller.signal }
-            )) as z.infer<EndpointResponsesSchema>;
+            const execute = async (signal = controller.signal) =>
+                (await action(
+                    createContext(request, response),
+                    parsed.data as z.infer<Contract["request"]>,
+                    { request, signal }
+                )) as z.infer<EndpointResponsesSchema>;
+            result = executor
+                ? await executor({
+                      operationId: contract.meta.operationId,
+                      method: contract.meta.method,
+                      path: pathSegmentToExpressPath(contract.meta.path),
+                      input: parsed.data,
+                      request,
+                      execute,
+                      serialize: (body) => serializeJson(body, request)
+                  })
+                : await execute();
         } catch (error) {
             request.off("aborted", abort);
             response.off("close", close);
@@ -120,6 +139,15 @@ export function buildEndpointHandler<
             throw error;
         }
         closeIncompleteUploadConnection();
+        if ("kind" in result) {
+            request.off("aborted", abort);
+            response.off("close", close);
+            return response
+                .status(200)
+                .set("Content-Type", "application/json; charset=utf-8")
+                .set("ETag", result.etag)
+                .send(result.body);
+        }
         if (result.status >= 400) {
             request.off("aborted", abort);
             response.off("close", close);

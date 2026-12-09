@@ -68,9 +68,18 @@ export function createDataEndpointRegistries<
     actions: EndpointActions<Contracts, AuthorizationPolicy, Context>
 ) {
     const authRegistry = new AuthRegistry();
+    const publicOperations = new Set(
+        Object.values(contracts)
+            .filter((contract) => contract.meta.authorization.kind === "public")
+            .map((contract) => contract.meta.operationId)
+    );
     const { router, openApiRegistry } = createEndpointRegistries({
         contracts,
         actions,
+        executor: (input) =>
+            publicOperations.has(input.operationId)
+                ? input.request.scope.cradle.publicResponseCache.execute(input)
+                : input.execute(),
         createContext: (request) => ({
             prisma: request.scope.cradle.prisma,
             zodIds: request.scope.cradle.zodIds,

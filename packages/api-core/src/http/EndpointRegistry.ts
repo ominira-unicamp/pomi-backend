@@ -11,6 +11,7 @@ import {
     type EndpointContract,
     type EndpointRegistry
 } from "./EndpointContract.js";
+import type { EndpointExecutor } from "./EndpointExecution.js";
 import { buildEndpointHandler, type EndpointAction } from "./RequestHandler.js";
 
 export type EndpointActions<
@@ -28,6 +29,7 @@ export function createEndpointRegistries<
 >(options: {
     contracts: Contracts;
     actions: EndpointActions<Contracts, Authorization, Context>;
+    executor?: EndpointExecutor;
     createContext(request: Request, response: Response): Context;
     registerAuthorization(
         method: Uppercase<EndpointContract<Authorization>["meta"]["method"]>,
@@ -61,7 +63,8 @@ export function createEndpointRegistries<
             buildEndpointHandler(
                 contract,
                 action as EndpointAction<typeof contract, Context>,
-                options.createContext
+                options.createContext,
+                options.executor
             )
         );
         const security = options.authorizationSecurity?.(

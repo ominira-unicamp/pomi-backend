@@ -16,6 +16,8 @@ import openApiRouter from "#/OpenApi.js";
 const config = loadDataConfig(process.env);
 const database = createDatabaseClient(config.databaseUrl);
 const container = createDataContainer(config, database);
+const responseCache = container.resolve("publicResponseCache");
+responseCache.start();
 const logger = createLogger("pomi-data");
 const application = createBaseApplication({
     corsOrigins: config.corsOrigins,
@@ -70,6 +72,7 @@ async function shutdown() {
         await new Promise<void>((resolve, reject) =>
             server.close((error) => (error ? reject(error) : resolve()))
         );
+        responseCache.dispose();
         await database.$disconnect();
         await shutdownTelemetry();
         logger.info({ event: "server.stopped" }, "POMI Data encerrada");

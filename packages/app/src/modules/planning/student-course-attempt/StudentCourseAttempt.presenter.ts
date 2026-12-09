@@ -2,6 +2,7 @@ import { canonicalUserId } from "#/modules/identity/UserContext.js";
 import type IO from "#/modules/planning/student-course-attempt/StudentCourseAttempt.contract.js";
 import type z from "zod";
 import { type PrismaStudentCoursePayload } from "./StudentCourseAttempt.queries.js";
+import { resolveAttemptEvaluationMode } from "./StudentCourseAttempt.rules.js";
 
 function buildStudentCourseAttempt(
     attempt: PrismaStudentCoursePayload
@@ -23,13 +24,12 @@ function buildStudentCourseAttempt(
         throw new Error(
             `Student course attempt ${attempt.id} has no study period`
         );
-    const evaluationMode = catalogCourses.find(
-        (item) => item.catalog.year === resolvedStudyPeriod.year
-    )?.evaluation;
-    if (!evaluationMode)
-        throw new Error(
-            `Course ${courseData.id} has no evaluation for study period year ${resolvedStudyPeriod.year}`
-        );
+    const evaluationMode = resolveAttemptEvaluationMode(
+        rest.status,
+        catalogCourses.find(
+            (item) => item.catalog.year === resolvedStudyPeriod.year
+        )?.evaluation
+    );
     return {
         ...rest,
         userId: canonicalUserId(user),

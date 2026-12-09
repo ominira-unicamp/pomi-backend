@@ -26,6 +26,15 @@ type AttemptResolution =
       };
 type ValidationIssue = PlanningIssue;
 type CourseEvaluationMode = EvaluationMode;
+export function resolveAttemptEvaluationMode(
+    status: AttemptStatus,
+    catalogEvaluation?: EvaluationMode | null
+): EvaluationMode {
+    if (catalogEvaluation) return catalogEvaluation;
+    return status === "SUFFICIENT" || status === "INSUFFICIENT"
+        ? "CONCEPT"
+        : "GRADE_AND_ATTENDANCE";
+}
 function invalidField(path: string[], message: string): ValidationIssue {
     return { code: "INVALID_VALUE", path, message };
 }
@@ -153,17 +162,10 @@ function resolveAttempt(
                     )
                 ]
             };
-        if (!catalogCourse?.evaluation)
-            return {
-                kind: "invalid",
-                fields: [
-                    invalidField(
-                        ["studyPeriodId"],
-                        "A disciplina não possui modalidade de avaliação cadastrada no catálogo do ano do período."
-                    )
-                ]
-            };
-        const evaluationMode = catalogCourse.evaluation;
+        const evaluationMode = resolveAttemptEvaluationMode(
+            input.status,
+            catalogCourse?.evaluation
+        );
         const evaluationFields = evaluationIssues(input, evaluationMode);
         return evaluationFields.length > 0
             ? { kind: "invalid", fields: evaluationFields }
@@ -192,15 +194,11 @@ function resolveAttempt(
                 "O período informado deve ser o período da turma."
             )
         );
-    if (!catalogCourse?.evaluation)
-        invalid.push(
-            invalidField(
-                ["classId"],
-                "A turma não possui modalidade de avaliação cadastrada no catálogo do seu ano."
-            )
-        );
     if (invalid.length > 0) return { kind: "invalid", fields: invalid };
-    const evaluationMode = catalogCourse!.evaluation!;
+    const evaluationMode = resolveAttemptEvaluationMode(
+        input.status,
+        catalogCourse?.evaluation
+    );
     invalid.push(...evaluationIssues(input, evaluationMode));
     return invalid.length > 0
         ? { kind: "invalid", fields: invalid }

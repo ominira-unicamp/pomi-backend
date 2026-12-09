@@ -32,3 +32,6 @@ export * from "./telemetry/logger.js";
 export * from "./telemetry/metrics.js";
 export * from "./telemetry/tracing.js";
 export * from "./Validation.js";
+
+export * from "./http/EndpointExecution.js";
+export * from "./telemetry/responseCache.js";

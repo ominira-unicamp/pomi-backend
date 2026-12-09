@@ -12,6 +12,7 @@ function responseTooLargeProblem(instance: string) {
 }
 
 function bodyByteLength(body: unknown) {
+    if (Buffer.isBuffer(body)) return body.byteLength;
     const serializedBody =
         typeof body === "string" ? body : (JSON.stringify(body) ?? "");
     return Buffer.byteLength(serializedBody);

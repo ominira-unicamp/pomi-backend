@@ -1,3 +1,6 @@
+import { MiB } from "#/cache/CacheMemory.js";
+import { createCacheRevisionReader } from "#/cache/CacheRevisions.js";
+import { PublicResponseCache } from "#/cache/PublicResponseCache.js";
 import { asFunction, asValue, createContainer, InjectionMode } from "awilix";
 import type { RequestHandler } from "express";
 
@@ -95,6 +98,7 @@ import type { DatabaseClient } from "@pomi/db";
 
 export type DataCradle = {
     config: DataConfig;
+    publicResponseCache: PublicResponseCache;
     prisma: DatabaseClient;
     zodIds: ReturnType<typeof buildZodIds>;
     catalogProgramService: CatalogProgramService;
@@ -129,6 +133,14 @@ export function createDataContainer(
         injectionMode: InjectionMode.PROXY
     }).register({
         config: asValue(config),
+        publicResponseCache: asFunction(
+            ({ prisma, config }: DataCradle) =>
+                new PublicResponseCache({
+                    enabled: config.responseCacheEnabled,
+                    maximumBytes: config.responseCacheMaxMiB * MiB,
+                    readRevisions: createCacheRevisionReader(prisma)
+                })
+        ).singleton(),
         prisma: asValue(prisma),
         zodIds: asFunction(buildZodIds).scoped(),
         catalogProgramService: asFunction(createCatalogProgramService).scoped(),
