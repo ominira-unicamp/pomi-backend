@@ -111,6 +111,7 @@ const courseAttemptStudyPeriodSchema = z
     });
 const courseAttemptClassSchema = z
     .object({
+        isActive: z.boolean(),
         id: z.number().int(),
         code: z.string(),
         professors: z.array(

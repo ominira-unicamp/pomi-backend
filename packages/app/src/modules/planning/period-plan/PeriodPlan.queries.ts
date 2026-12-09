@@ -34,6 +34,7 @@ export const prismaPeriodPlanningFieldSelection = {
                     select: { id: true, year: true, yearPeriod: true }
                 },
                 classSchedules: {
+                    where: { isActive: true },
                     select: {
                         id: true,
                         dayOfWeek: true,

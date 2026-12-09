@@ -35,6 +35,7 @@ const specsBuilder = new SpecBuilder(basePath, tags, "id", {
 
 export const classScheduleDataSchema = z
     .object({
+        isActive: z.boolean(),
         id: z.number().int(),
         dayOfWeek: DayOfWeekSchema,
         start: z.string(),

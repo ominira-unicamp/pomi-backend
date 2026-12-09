@@ -115,7 +115,8 @@ type ValidationIssue = { code: string; path: string[]; message: string };
 
 async function validateAttempt(
     prisma: PrismaClient,
-    input: AttemptInput
+    input: AttemptInput,
+    retainedClassId?: number | null
 ): Promise<
     | { kind: "reference"; fields: ValidationIssue[] }
     | { kind: "invalid"; fields: ValidationIssue[] }
@@ -141,11 +142,23 @@ async function validateAttempt(
             : prisma.class.findUnique({
                   where: { id: input.classId },
                   select: {
+                      isActive: true,
                       courseId: true,
                       studyPeriod: { select: { id: true, year: true } }
                   }
               })
     ]);
+    if (classData?.isActive === false && input.classId !== retainedClassId)
+        return {
+            kind: "reference" as const,
+            fields: [
+                {
+                    code: "REFERENCE_NOT_FOUND",
+                    path: ["classId"],
+                    message: "A turma informada está inativa."
+                }
+            ]
+        };
     const referencesValid =
         !!course &&
         (input.studyPeriodId == null || !!period) &&
@@ -277,7 +290,11 @@ export function createStudentCourseAttemptService({
                 grade: existing.grade === null ? null : Number(existing.grade),
                 ...input
             };
-            const validation = await validateAttempt(prisma, next);
+            const validation = await validateAttempt(
+                prisma,
+                next,
+                existing.classId
+            );
             if (validation.kind === "reference")
                 return err(
                     studentCourseReferenceNotFoundProblem(validation.fields)

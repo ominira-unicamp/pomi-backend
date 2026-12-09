@@ -115,7 +115,12 @@ export function createStudentAbsenceService({
                 }),
                 prisma.classSchedule.findUnique({
                     where: { id: input.classScheduleId },
-                    select: { id: true, classId: true, dayOfWeek: true }
+                    select: {
+                        id: true,
+                        classId: true,
+                        dayOfWeek: true,
+                        isActive: true
+                    }
                 })
             ]);
             if (!attempt)

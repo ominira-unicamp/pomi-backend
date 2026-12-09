@@ -26,6 +26,7 @@ export const personSelection = {
                 select: {
                     code: true,
                     classSchedules: {
+                        where: { isActive: true },
                         select: {
                             id: true,
                             dayOfWeek: true,

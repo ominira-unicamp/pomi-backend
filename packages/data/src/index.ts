@@ -15,10 +15,10 @@ import openApiRouter from "#/OpenApi.js";
 
 const config = loadDataConfig(process.env);
 const database = createDatabaseClient(config.databaseUrl);
-const container = createDataContainer(config, database);
+const logger = createLogger("pomi-data");
+const container = createDataContainer(config, database, logger);
 const responseCache = container.resolve("publicResponseCache");
 responseCache.start();
-const logger = createLogger("pomi-data");
 const application = createBaseApplication({
     corsOrigins: config.corsOrigins,
     serviceName: "pomi-data",

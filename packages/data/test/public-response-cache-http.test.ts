@@ -97,6 +97,8 @@ test("real HTTP preserves the JSON body, validation, pagination, CORS and per-re
     const firstBody = await first.text();
     const baseline = await fetch(uncached.url + path);
     assert.equal(first.status, 200);
+    assert.equal(first.headers.get("x-pomi-cache"), "miss");
+    assert.match(first.headers.get("server-timing")!, /cache_total;dur=/);
     assert.equal(
         first.headers.get("content-type"),
         baseline.headers.get("content-type")
@@ -107,6 +109,7 @@ test("real HTTP preserves the JSON body, validation, pagination, CORS and per-re
         headers: { "Origin": "https://two.test", "x-request-id": "second" }
     });
     assert.equal(await second.text(), firstBody);
+    assert.equal(second.headers.get("x-pomi-cache"), "hit");
     assert.equal(
         second.headers.get("access-control-allow-origin"),
         "https://two.test"
@@ -124,6 +127,7 @@ test("real HTTP preserves the JSON body, validation, pagination, CORS and per-re
     assert.equal(cached.calls(), 1);
     const conditional = await new Promise<{
         status: number | undefined;
+        cache: string | string[] | undefined;
         body: string;
     }>((resolve, reject) => {
         get(
@@ -136,13 +140,18 @@ test("real HTTP preserves the JSON body, validation, pagination, CORS and per-re
                     body += chunk;
                 });
                 response.on("end", () =>
-                    resolve({ status: response.statusCode, body })
+                    resolve({
+                        status: response.statusCode,
+                        body,
+                        cache: response.headers["x-pomi-cache"]
+                    })
                 );
                 response.on("error", reject);
             }
         ).on("error", reject);
     });
     assert.equal(conditional.status, 304);
+    assert.equal(conditional.cache, "hit");
     assert.equal(conditional.body, "");
     assert.equal(cached.calls(), 1);
     const invalid = await fetch(cached.url + "/courses?page=0");
@@ -172,6 +181,8 @@ test("real HTTP reuses multi-megabyte UTF-8 responses without Buffer JSON expans
     const original = await first.text();
     assert.ok(Buffer.byteLength(original) > 2_555_648);
     assert.equal(first.status, 200);
+    assert.equal(first.headers.get("x-pomi-cache"), "miss");
+    assert.match(first.headers.get("server-timing")!, /cache_total;dur=/);
     const second = await fetch(cached.url + "/courses?page=1&pageSize=1000");
     assert.equal(second.status, 200);
     assert.equal(await second.text(), original);
@@ -181,4 +192,32 @@ test("real HTTP reuses multi-megabyte UTF-8 responses without Buffer JSON expans
     );
     assert.equal(cached.calls(), 1);
     assert.ok(cached.cache.state().bytes > 2_555_648);
+});
+
+test("real HTTP honors no-cache and no-store without replacing a cached response", async (t) => {
+    const cached = await fixture(t, true);
+    const path = "/courses?page=1&pageSize=1000";
+    const first = await fetch(cached.url + path);
+    const body = await first.text();
+    const direct = await fetch(cached.url + path, {
+        headers: { "Cache-Control": "no-cache, no-store" }
+    });
+    assert.equal(direct.status, 200);
+    assert.equal(direct.headers.get("x-pomi-cache"), "bypass");
+    assert.match(direct.headers.get("server-timing")!, /cache_build;dur=/);
+    assert.equal(await direct.text(), body);
+    assert.equal(cached.calls(), 2);
+    const hit = await fetch(cached.url + path);
+    assert.equal(hit.headers.get("x-pomi-cache"), "hit");
+    await hit.text();
+    assert.equal(cached.calls(), 2);
+    const unstored = await fetch(cached.url + "/courses?page=2&pageSize=1000", {
+        headers: { "Cache-Control": "no-store" }
+    });
+    assert.equal(unstored.headers.get("x-pomi-cache"), "bypass");
+    await unstored.text();
+    const miss = await fetch(cached.url + "/courses?page=2&pageSize=1000");
+    assert.equal(miss.headers.get("x-pomi-cache"), "miss");
+    await miss.text();
+    assert.equal(cached.calls(), 4);
 });

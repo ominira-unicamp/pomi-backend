@@ -35,6 +35,7 @@ const classEntity = z
     .object({
         id: z.number().int(),
         code: z.string(),
+        isActive: z.boolean(),
         reservationPrograms: z.array(
             z
                 .object({
@@ -108,6 +109,12 @@ export const classSort = defineSort({
 
 const listClassesQuery = paginationQuerySchema
     .extend({
+        includeInactive: z
+            .union([
+                z.boolean(),
+                z.enum(["true", "false"]).transform((value) => value === "true")
+            ])
+            .optional(),
         filter: classFilter.optional(),
         sort: resourceSortSchema(classSort).optional()
     })

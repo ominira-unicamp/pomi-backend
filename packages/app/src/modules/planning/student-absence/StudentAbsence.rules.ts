@@ -15,7 +15,7 @@ function dateDayOfWeek(date: string) {
 export function validateAbsenceFacts(
     input: { date: string },
     attempt: { classId: number | null } | null,
-    schedule: { classId: number; dayOfWeek: string } | null
+    schedule: { classId: number; dayOfWeek: string; isActive?: boolean } | null
 ) {
     const referenceFields = [] as PlanningIssue[];
     if (!attempt)
@@ -24,7 +24,7 @@ export function validateAbsenceFacts(
             path: ["courseAttemptId"],
             message: "A tentativa de disciplina informada não foi encontrada."
         });
-    if (!schedule)
+    if (!schedule || schedule.isActive === false)
         referenceFields.push({
             code: "REFERENCE_NOT_FOUND",
             path: ["classScheduleId"],

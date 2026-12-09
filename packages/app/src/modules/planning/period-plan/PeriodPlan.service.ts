@@ -155,11 +155,15 @@ async function classFields(
     prisma: PrismaClient,
     classIds: Set<number>,
     studyPeriodId: number,
-    path: string[]
+    path: string[],
+    retainedIds: Set<number> = new Set()
 ): Promise<ProblemField[]> {
     if (!classIds.size) return [];
     const classes = await prisma.class.findMany({
-        where: { id: { in: [...classIds] } },
+        where: {
+            id: { in: [...classIds] },
+            OR: [{ isActive: true }, { id: { in: [...retainedIds] } }]
+        },
         select: { id: true, courseId: true, studyPeriodId: true }
     });
     return planningIssues(
@@ -397,10 +401,13 @@ export function createPeriodPlanService({
                     input.classes
                 );
                 fields.push(
-                    ...(await classFields(prisma, ids, existing.studyPeriodId, [
-                        "classes",
-                        input.classes.set ? "set" : "add"
-                    ]))
+                    ...(await classFields(
+                        prisma,
+                        ids,
+                        existing.studyPeriodId,
+                        ["classes", input.classes.set ? "set" : "add"],
+                        new Set(existing.classes.map((item) => item.id))
+                    ))
                 );
             }
             if (fields.length) return err(periodPlanInputProblem(fields));

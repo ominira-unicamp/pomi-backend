@@ -122,8 +122,12 @@ export function createClassScheduleService({
     return {
         async list(input) {
             const filterWhere = classScheduleFilterWhere(input.filter);
-            const where: MyPrisma.ClassScheduleWhereInput =
-                filterWhere.length > 0 ? { AND: filterWhere } : {};
+            const where: MyPrisma.ClassScheduleWhereInput = {
+                AND: [
+                    ...filterWhere,
+                    { isActive: true, class: { isActive: true } }
+                ]
+            };
             const [total, schedules] = await Promise.all([
                 prisma.classSchedule.count({ where }),
                 prisma.classSchedule.findMany({

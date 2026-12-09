@@ -10,6 +10,7 @@ import {
     createDatabaseClient,
     enqueueJob,
     ensureDataPublicationBatch,
+    finishDirectDataPublicationBatch,
     finishJob,
     JobRequestTrigger,
     JobRequestType,
@@ -19,7 +20,7 @@ import { Command } from "commander";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import pino from "pino";
 import {
@@ -34,7 +35,8 @@ import {
     academicRequestPartitions,
     annualInjectionParameters,
     injectionRequestPartition,
-    isRequestableInjection
+    isRequestableInjection,
+    scheduledAcademicPeriods
 } from "./request.js";
 import type { InjectionRunMode } from "./runner.js";
 import { runInjection } from "./runner.js";
@@ -42,6 +44,11 @@ import {
     applyAcademicCredits,
     previewAcademicCredits
 } from "./services/AcademicCreditsRepair.js";
+import {
+    loadAcademicPartition,
+    reconcileAcademicPartition,
+    rollbackAcademicPartition
+} from "./services/AcademicReconciliation.js";
 import { injectCatalogDisciplinesSnapshot } from "./services/CatalogDisciplinesSnapshotInjection.js";
 import { injectCatalogProgramsSnapshot } from "./services/CatalogProgramsSnapshotInjection.js";
 import { reconcileCatalogProgramVariants } from "./services/CatalogProgramVariantReconciliation.js";
@@ -77,6 +84,129 @@ program.option(
     process.env.POMI_INJECTION_CONFIG ??
         resolve(import.meta.dirname, "../injections.json")
 );
+
+program
+    .command("preview-academic-period <snapshot>")
+    .description("valida e simula a reconciliação sem persistir dados")
+    .action(async (snapshot: string) => {
+        loadInjectionEnv();
+        const prisma = createDatabaseClient(process.env.DATABASE_URL ?? "", {
+            max: 1
+        });
+        const runId = randomUUID();
+        const context = {
+            prisma,
+            inputPath: resolve(snapshot),
+            runId,
+            auditContext: {
+                source: "injection" as const,
+                runId,
+                injectionName: "academic-data-snapshot",
+                mode: "inject" as const
+            },
+            logger: createInjectionLogger("academic-data-snapshot", runId)
+        };
+        try {
+            const { manifest, data } = await loadAcademicPartition(context);
+            await reconcileAcademicPartition(context, manifest, data, {
+                dryRun: true
+            });
+        } finally {
+            await prisma.$disconnect();
+        }
+    });
+
+program
+    .command("apply-academic-period <snapshot>")
+    .description("aplica uma prévia revisada com verificação da fonte e estado")
+    .requiredOption(
+        "--preview <file>",
+        "arquivo preview.json gerado anteriormente"
+    )
+    .action(async (snapshot: string, options: { preview: string }) => {
+        loadInjectionEnv();
+        const prisma = createDatabaseClient(process.env.DATABASE_URL ?? "", {
+            max: 1
+        });
+        const runId = randomUUID();
+        let batchId: string | undefined;
+        try {
+            const preview = JSON.parse(
+                await readFile(resolve(options.preview), "utf8")
+            );
+            if (preview.dryRun !== true || typeof preview.planHash !== "string")
+                throw new Error("Prévia inválida");
+            const context = {
+                prisma,
+                inputPath: resolve(snapshot),
+                runId,
+                auditContext: {
+                    source: "injection" as const,
+                    runId,
+                    injectionName: "academic-data-snapshot",
+                    mode: "inject" as const,
+                    publicationBatchId: ""
+                },
+                logger: createInjectionLogger("academic-data-snapshot", runId)
+            };
+            const { manifest, data } = await loadAcademicPartition(context);
+            if (manifest.snapshotId !== preview.snapshotId)
+                throw new Error("Snapshot não corresponde à prévia");
+            batchId = (await ensureDataPublicationBatch(prisma)).id;
+            context.auditContext.publicationBatchId = batchId;
+            await reconcileAcademicPartition(context, manifest, data, {
+                expectedPlanHash: preview.planHash
+            });
+        } finally {
+            try {
+                if (batchId)
+                    await finishDirectDataPublicationBatch(prisma, batchId);
+            } finally {
+                await prisma.$disconnect();
+            }
+        }
+    });
+
+program
+    .command("rollback-academic-period <snapshot-id>")
+    .description(
+        "reverte a aplicação quando o estado posterior permanece intacto"
+    )
+    .action(async (snapshotId: string) => {
+        loadInjectionEnv();
+        const prisma = createDatabaseClient(process.env.DATABASE_URL ?? "", {
+            max: 1
+        });
+        const runId = randomUUID();
+        const batch = await ensureDataPublicationBatch(prisma);
+        try {
+            await rollbackAcademicPartition(
+                {
+                    prisma,
+                    inputPath: "",
+                    runId,
+                    auditContext: {
+                        source: "injection",
+                        runId,
+                        injectionName: "academic-data-rollback",
+                        mode: "inject",
+                        publicationBatchId: batch.id
+                    },
+                    logger: createInjectionLogger(
+                        "academic-data-rollback",
+                        runId
+                    )
+                },
+                snapshotId
+            );
+        } finally {
+            try {
+                await finishDirectDataPublicationBatch(prisma, batch.id);
+            } finally {
+                await prisma.$disconnect();
+            }
+        }
+    });
 
 program
     .command("reconcile-academic-credits <snapshot>")
@@ -348,6 +478,7 @@ program
     .option("--snapshot-id <id>", "snapshot validado para o modo inject")
     .action(async (name: string, mode = "all", options: PartitionOptions) => {
         loadInjectionEnv();
+        if (name === "academic-data") name = "academic-data-snapshot";
         if (!(["all", "obtain", "inject"] as string[]).includes(mode))
             throw new Error(`Modo inválido: ${mode}`);
         const database = createDatabaseClient(process.env.DATABASE_URL ?? "", {
@@ -800,6 +931,36 @@ async function discoverPartitions(
     definition: InjectionDefinition,
     selection?: Record<string, unknown>
 ): Promise<Array<DiscoveredPartition | undefined>> {
+    if (
+        definition.snapshot?.provider === "academic-data" &&
+        !Array.isArray(selection?.periods)
+    ) {
+        const periods = scheduledAcademicPeriods();
+        const partitions: DiscoveredPartition[] = [];
+        for (const [index, period] of periods.entries()) {
+            const codes = await discoverInstituteCodes(
+                config.rootDirectory,
+                period.year,
+                period.semester,
+                resolveCommandCwd(
+                    config.rootDirectory,
+                    config.configDirectory,
+                    definition.obtain.cwd
+                ),
+                index === 1
+            );
+            if (!codes.length && index === 0)
+                throw new Error("Caderno corrente sem institutos");
+            for (const instituteCode of codes) {
+                const key = `${period.year}-${period.semester}-${instituteCode}`;
+                partitions.push({
+                    key,
+                    parameters: { ...period, instituteCode, partitionKey: key }
+                });
+            }
+        }
+        return partitions;
+    }
     if (Array.isArray(selection?.periods))
         return academicRequestPartitions(selection, (year, semester) =>
             discoverInstituteCodes(
@@ -887,7 +1048,8 @@ async function discoverInstituteCodes(
     rootDirectory: string,
     year: number,
     semester: 1 | 2,
-    crawlerDirectory = join(rootDirectory, "scrapper-aulas")
+    crawlerDirectory = join(rootDirectory, "scrapper-aulas"),
+    allowUnpublished = false
 ): Promise<string[]> {
     const child = spawn(
         "node",
@@ -921,8 +1083,17 @@ async function discoverInstituteCodes(
             `Falha ao descobrir institutos (${result ?? "signal"}): ${stderr.trim()}`
         );
     const parsed = JSON.parse(stdout) as {
-        data?: { institutes?: Array<{ instituteCode?: string }> };
+        data?: {
+            institutes?: Array<{ instituteCode?: string }>;
+            availability?: string;
+        };
     };
+    if (parsed.data?.availability === "UNAVAILABLE") {
+        if (allowUnpublished) return [];
+        throw new Error(`Caderno indisponível para ${year}/${semester}`);
+    }
+    if (!parsed.data?.institutes?.length)
+        throw new Error("Índice de institutos vazio");
     return Array.from(
         new Set(
             (parsed.data?.institutes ?? [])
@@ -955,6 +1126,65 @@ async function expandRootJob(
         rootJob.parameters as Record<string, unknown> | undefined
     );
     await database.$transaction(async (transaction) => {
+        const parameters =
+            (rootJob.parameters as Record<string, unknown>) ?? {};
+        const selectedPeriods = Array.isArray(parameters.periods)
+            ? (parameters.periods as Array<{ year: number; semester: number }>)
+            : scheduledAcademicPeriods();
+        const knownPartitions =
+            injection.snapshot?.provider === "academic-data"
+                ? await transaction.dataSnapshot.findMany({
+                      where: {
+                          workflow: "academic-data",
+                          status: "PUBLISHED",
+                          OR: selectedPeriods.map((period) => ({
+                              partitionKey: {
+                                  startsWith: `${period.year}-${period.semester}-`,
+                                  ...(typeof parameters.instituteCode ===
+                                  "string"
+                                      ? {
+                                            endsWith: `-${parameters.instituteCode}`
+                                        }
+                                      : {})
+                              }
+                          }))
+                      },
+                      select: { partitionKey: true },
+                      distinct: ["partitionKey"]
+                  })
+                : [];
+        const expectedPartitionKeys = [
+            ...new Set([
+                ...partitions.map((partition) => partition?.key ?? "default"),
+                ...knownPartitions.map((partition) => partition.partitionKey)
+            ])
+        ].sort();
+        await transaction.jobRequest.update({
+            where: { id: rootJob.id },
+            data: {
+                parameters: {
+                    ...parameters,
+                    expectedPartitionKeys,
+                    ...(injection.snapshot?.provider === "academic-data" &&
+                    !Array.isArray(parameters.periods)
+                        ? {
+                              unavailablePeriods:
+                                  scheduledAcademicPeriods().filter(
+                                      (period) =>
+                                          !partitions.some(
+                                              (partition) =>
+                                                  partition?.parameters.year ===
+                                                      period.year &&
+                                                  partition.parameters
+                                                      .semester ===
+                                                      period.semester
+                                          )
+                                  )
+                          }
+                        : {})
+                }
+            }
+        });
         for (const partition of partitions) {
             const key = `injection:${rootJob.id}:${partition?.key ?? "default"}`;
             const existing = await transaction.jobRequest.findUnique({

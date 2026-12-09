@@ -38,7 +38,7 @@
             "snapshot": { "provider": "academic-data", "partition": "partition-key" },
             "partitioning": { "kind": "institute" },
             "allowIssues": true,
-            "options": { "databaseConcurrency": 8 }
+            "options": {}
         },
         {
             "name": "calendar-snapshot",

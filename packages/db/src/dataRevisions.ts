@@ -12,9 +12,9 @@ export const dataRepresentationVersions: Record<DataRevisionResource, string> =
     {
         "catalog-courses": "1",
         "catalog-programs": "1",
-        "class-schedules": "1",
+        "class-schedules": "2",
         "courses": "1",
-        "classes": "1"
+        "classes": "2"
     };
 
 export const dataRevisionTables = [

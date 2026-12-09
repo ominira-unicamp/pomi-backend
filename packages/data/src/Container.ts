@@ -127,7 +127,8 @@ export type DataCradle = {
 
 export function createDataContainer(
     config: DataConfig,
-    prisma: DatabaseClient
+    prisma: DatabaseClient,
+    logger?: ConstructorParameters<typeof PublicResponseCache>[0]["logger"]
 ) {
     return createContainer<DataCradle>({
         injectionMode: InjectionMode.PROXY
@@ -138,6 +139,8 @@ export function createDataContainer(
                 new PublicResponseCache({
                     enabled: config.responseCacheEnabled,
                     maximumBytes: config.responseCacheMaxMiB * MiB,
+                    initialBytes: config.responseCacheInitialMiB * MiB,
+                    logger,
                     readRevisions: createCacheRevisionReader(prisma)
                 })
         ).singleton(),

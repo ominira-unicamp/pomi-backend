@@ -105,6 +105,8 @@ test("coalesces simultaneous reads and detaches shared work from the first clien
     const f = fixture();
     t.after(() => f.cache.dispose());
     await f.warm();
+    f.setMemory({ available: 200 * MiB, some: 0, full: 0 });
+    await f.cache.sampleMemory();
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
         release = resolve;
@@ -128,6 +130,7 @@ test("coalesces simultaneous reads and detaches shared work from the first clien
     release();
     assert.equal(await first, await second);
     assert.equal(f.cache.state().pending, 0);
+    assert.equal(f.cache.state().entries, 0);
 });
 
 test("invalidates only the changed resource and clears everything on epoch change", async (t) => {
@@ -277,7 +280,7 @@ test("LRU honors byte accounting, entry count, large responses and idle retentio
     assert.equal(f.cache.state().entries, 0);
 });
 
-test("sheds entries under memory pressure and recovers after a healthy minute", async (t) => {
+test("sheds entries under memory pressure and recovers after ten healthy seconds", async (t) => {
     const f = fixture();
     t.after(() => f.cache.dispose());
     await f.warm();
@@ -292,11 +295,11 @@ test("sheds entries under memory pressure and recovers after a healthy minute", 
     f.setMemory({ available: 1024 * MiB, some: 0, full: 0 });
     f.setTime(65_000);
     await f.cache.sampleMemory();
-    f.setTime(125_000);
+    f.setTime(70_000);
     await f.cache.sampleMemory();
     await f.cache.execute(f.input);
     assert.equal(f.cache.state().entries, 0);
-    f.setTime(130_000);
+    f.setTime(75_000);
     await f.cache.sampleMemory();
     await f.cache.execute(f.input);
     assert.equal(f.cache.state().entries, 1);
@@ -328,4 +331,174 @@ test("disabled cache, unsupported routes, huge keys and failed memory probes pre
         await h.cache.execute(input);
     assert.equal(h.cache.state().entries, 0);
     assert.equal(h.calls(), 3);
+});
+
+test("protects reused course pages from a sequential catalog load", async (t) => {
+    const f = fixture({
+        initialBytes: 6000,
+        maximumBytes: 6000,
+        maxEntries: 5
+    });
+    t.after(() => f.cache.dispose());
+    await f.warm();
+    await f.cache.execute(f.input);
+    await f.cache.execute(f.input);
+    for (let page = 1; page <= 20; page++) {
+        await f.cache.execute({
+            ...f.input,
+            path: "/catalog-courses",
+            operationId: "catalogList",
+            input: { query: { page } }
+        });
+    }
+    const before = f.calls();
+    await f.cache.execute(f.input);
+    assert.equal(f.calls(), before);
+    assert.equal(
+        f.cache
+            .state()
+            .queues.find(
+                (q) => q.resource === "courses" && q.segment === "protected"
+            )?.entries,
+        1
+    );
+});
+
+test("reports independent miss, wait, hit and bypass diagnostics", async (t) => {
+    const f = fixture();
+    t.after(() => f.cache.dispose());
+    await f.warm();
+    const outcomes: string[] = [];
+    const input = {
+        ...f.input,
+        report: (value: { cache: string }) => outcomes.push(value.cache)
+    };
+    await Promise.all([f.cache.execute(input), f.cache.execute(input)]);
+    await f.cache.execute(input);
+    assert.deepEqual(outcomes.sort(), ["hit", "miss", "wait"]);
+    const disabled = fixture({ enabled: false });
+    t.after(() => disabled.cache.dispose());
+    await disabled.cache.execute({ ...disabled.input, report: input.report });
+    assert.equal(outcomes.at(-1), "bypass");
+});
+
+test("logs memory transitions once without repeating a steady state", async (t) => {
+    const events: Record<string, unknown>[] = [];
+    const f = fixture({
+        logger: {
+            info: (fields) => {
+                events.push(fields);
+            }
+        }
+    });
+    t.after(() => f.cache.dispose());
+    await f.warm();
+    await f.cache.sampleMemory();
+    assert.equal(events.length, 1);
+    f.setMemory({ available: 100 * MiB, some: 0, full: 0 });
+    await f.cache.sampleMemory();
+    await f.cache.sampleMemory();
+    assert.equal(events.length, 2);
+    assert.equal(events[1].reason, "emergency_available");
+    assert.equal(events[1].previousBudget, 192 * MiB);
+    assert.equal(events[1].budget, 0);
+});
+
+test("grows before evicting a reusable entry when demand exceeds the initial budget", async (t) => {
+    const f = fixture({ initialBytes: 1000, maximumBytes: 40 * MiB });
+    t.after(() => f.cache.dispose());
+    await f.warm();
+    await f.cache.execute(f.input);
+    await f.cache.execute(f.input);
+    await f.cache.execute({ ...f.input, input: { query: { page: 2 } } });
+    const calls = f.calls();
+    assert.equal(f.cache.state().entries, 2);
+    assert.ok(f.cache.state().budget > 1000);
+    await f.cache.execute(f.input);
+    assert.equal(f.calls(), calls);
+});
+
+test("request directives bypass construction without replacing retained data", async (t) => {
+    const f = fixture();
+    t.after(() => f.cache.dispose());
+    await f.warm();
+    const retained = await f.cache.execute(f.input);
+    for (const value of [
+        "no-cache",
+        "No-Cache, NO-STORE",
+        "max-age=0, no-cache, no-store"
+    ]) {
+        const reports: string[] = [];
+        const direct = {
+            ...f.input,
+            request: { headers: { "cache-control": value } } as Request,
+            report: (value: { cache: string }) => reports.push(value.cache)
+        };
+        await Promise.all([f.cache.execute(direct), f.cache.execute(direct)]);
+        assert.deepEqual(reports, ["bypass", "bypass"]);
+    }
+    assert.equal(f.calls(), 7);
+    assert.equal(f.serialized(), 1);
+    assert.equal(await f.cache.execute(f.input), retained);
+    assert.equal(f.calls(), 7);
+    await f.cache.execute({
+        ...f.input,
+        request: {
+            headers: {
+                "cache-control": 'extension="no-cache,no-store", max-age=0'
+            }
+        } as Request
+    });
+    assert.equal(f.calls(), 7);
+});
+
+test("no-store alone may use existing data but never shares or retains a miss", async (t) => {
+    const f = fixture();
+    t.after(() => f.cache.dispose());
+    await f.warm();
+    const noStore = {
+        ...f.input,
+        request: { headers: { "cache-control": "no-store" } } as Request
+    };
+    await Promise.all([f.cache.execute(noStore), f.cache.execute(noStore)]);
+    assert.equal(f.calls(), 2);
+    assert.equal(f.cache.state().entries, 0);
+    const retained = await f.cache.execute(f.input);
+    assert.equal(await f.cache.execute(noStore), retained);
+    assert.equal(f.calls(), 3);
+});
+
+test("direct requests do not join an in-flight cached construction", async (t) => {
+    const f = fixture();
+    t.after(() => f.cache.dispose());
+    await f.warm();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    t.after(() => release());
+    let calls = 0;
+    const input = {
+        ...f.input,
+        execute: async () => {
+            const call = ++calls;
+            if (call === 1) await gate;
+            return { status: 200, body: { call } };
+        }
+    };
+    const pending = f.cache.execute(input);
+    await new Promise((resolve) => setImmediate(resolve));
+    for (const value of ["no-cache, no-store", "no-store"]) {
+        const result = await f.cache.execute({
+            ...input,
+            request: { headers: { "cache-control": value } } as Request
+        });
+        assert.ok(!("kind" in result));
+    }
+    assert.equal(calls, 3);
+    assert.equal(f.cache.state().pending, 1);
+    release();
+    const retained = await pending;
+    assert.equal(await f.cache.execute(f.input), retained);
+    assert.equal(calls, 3);
 });

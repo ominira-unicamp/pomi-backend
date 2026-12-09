@@ -4,6 +4,7 @@ import {
     type AcademicDataInjectionOptions
 } from "./services/AcademicDataInjection.js";
 import { injectAcademicDataSnapshot } from "./services/AcademicDataSnapshotInjection.js";
+import type { AcademicReconciliationOptions } from "./services/AcademicReconciliation.js";
 import {
     injectCalendar,
     type CalendarInjectionOptions
@@ -84,7 +85,7 @@ const services: Record<
     "academic-data-snapshot": (options) =>
         createService(
             injectAcademicDataSnapshot,
-            options as AcademicDataInjectionOptions & InjectionOptions
+            options as AcademicReconciliationOptions & InjectionOptions
         ),
     "calendar": (options) =>
         createService(

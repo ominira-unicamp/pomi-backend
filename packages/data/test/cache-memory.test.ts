@@ -18,45 +18,51 @@ test("reads available rather than free memory and requires PSI", () => {
     );
     assert.throws(() => parseCacheMemory("MemFree: 1 kB", ""));
 });
-test("grows only after a healthy minute, on demand, and within reserve and ceiling", () => {
-    const budget = new CacheMemoryBudget(80 * MiB);
-    budget.evaluate(healthy, 0, true, 0);
-    assert.equal(budget.budget, 64 * MiB);
-    budget.evaluate(healthy, 64 * MiB, false, 60_000);
-    assert.equal(budget.budget, 64 * MiB);
-    budget.evaluate(
-        { ...healthy, available: 520 * MiB },
-        64 * MiB,
-        true,
-        65_000
-    );
-    assert.equal(budget.budget, 64 * MiB);
-    budget.evaluate(healthy, 64 * MiB, true, 70_000);
-    assert.equal(budget.budget, 80 * MiB);
-    budget.evaluate(healthy, 80 * MiB, true, 75_000);
-    assert.equal(budget.budget, 80 * MiB);
+test("grows on demand before eviction with a fresh sample and preserves the reserve", () => {
+    const budget = new CacheMemoryBudget(512 * MiB);
+    budget.evaluate(healthy, 0, 0);
+    assert.equal(budget.budget, 192 * MiB);
+    budget.grow(193 * MiB, 192 * MiB, 5000);
+    assert.equal(budget.budget, 224 * MiB);
+    budget.grow(300 * MiB, 224 * MiB, 10001);
+    assert.equal(budget.budget, 224 * MiB);
+    budget.evaluate({ ...healthy, available: 400 * MiB }, 224 * MiB, 15000);
+    budget.grow(300 * MiB, 224 * MiB, 15000);
+    assert.equal(budget.budget, 240 * MiB);
+    assert.equal(new CacheMemoryBudget(64 * MiB).budget, 64 * MiB);
 });
-test("PSI halves the budget, low headroom shrinks it, and failed probes stop admissions", () => {
-    const budget = new CacheMemoryBudget(256 * MiB);
-    budget.evaluate(healthy, 64 * MiB, false, 0);
-    budget.evaluate(healthy, 64 * MiB, false, 60_000);
+test("sustained PSI cuts 25 percent with cooldown and recovers after ten healthy seconds", () => {
+    const budget = new CacheMemoryBudget(512 * MiB);
+    const pressure = { ...healthy, some: 5 };
+    budget.evaluate(pressure, 0, 0);
+    budget.evaluate(pressure, 0, 5000);
     assert.equal(budget.admitting, true);
-    budget.evaluate({ ...healthy, full: 0.1 }, 64 * MiB, false, 65_000);
-    assert.equal(budget.budget, 32 * MiB);
+    assert.equal(budget.budget, 192 * MiB);
+    budget.evaluate(pressure, 0, 10000);
+    assert.equal(budget.budget, 144 * MiB);
     assert.equal(budget.admitting, false);
-    budget.evaluate(healthy, 0, false, 70_000);
-    budget.evaluate(healthy, 0, false, 129_999);
+    budget.evaluate(pressure, 0, 15000);
+    assert.equal(budget.budget, 144 * MiB);
+    budget.evaluate(healthy, 0, 20000);
+    budget.evaluate(healthy, 0, 25000);
     assert.equal(budget.admitting, false);
-    budget.evaluate(healthy, 0, false, 130_000);
+    budget.evaluate(healthy, 0, 30000);
     assert.equal(budget.admitting, true);
-    budget.evaluate(undefined, 0, true, 135_000);
+});
+test("available memory boundaries and failed-probe grace preserve hits while stopping unsafe allocations", () => {
+    const budget = new CacheMemoryBudget(512 * MiB);
+    budget.evaluate(healthy, 192 * MiB, 0);
+    budget.evaluate({ ...healthy, available: 300 * MiB }, 192 * MiB, 5000);
+    assert.equal(budget.admitting, true);
+    assert.equal(budget.grow(200 * MiB, 192 * MiB, 5000), undefined);
+    budget.evaluate(undefined, 192 * MiB, 10000, "ENOENT");
+    assert.equal(budget.canAdmit(35000), true);
+    budget.evaluate(undefined, 192 * MiB, 35001);
+    assert.equal(budget.canAdmit(35001), false);
+    budget.evaluate({ ...healthy, available: 200 * MiB }, 192 * MiB, 40000);
+    assert.equal(budget.budget, 136 * MiB);
     assert.equal(budget.admitting, false);
-    budget.evaluate(
-        { ...healthy, available: 480 * MiB },
-        16 * MiB,
-        false,
-        140_000
-    );
+    budget.evaluate({ ...healthy, available: 127 * MiB }, 136 * MiB, 45000);
     assert.equal(budget.budget, 0);
 });
 

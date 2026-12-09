@@ -296,12 +296,21 @@ async function runInjectionInternal(
         } else if (snapshot) {
             const manifest = await readSnapshotManifest(inputPath, {
                 protocol: `pomi.${snapshot.provider}.snapshot`,
-                version: ["catalog-disciplines", "academic-data"].includes(
-                    snapshot.provider
-                )
-                    ? 2
-                    : 1
+                version:
+                    snapshot.provider === "academic-data"
+                        ? 3
+                        : snapshot.provider === "catalog-disciplines"
+                          ? 2
+                          : 1
             });
+            if (
+                snapshot.provider === "academic-data" &&
+                `${manifest.partition.year}-${manifest.partition.semester}-${manifest.partition.instituteCode}` !==
+                    snapshotPartitionKey
+            )
+                throw new Error(
+                    "Partição acadêmica não corresponde à execução"
+                );
             if (manifest.snapshotId !== snapshotId)
                 throw new Error("Snapshot não corresponde à execução");
             if (

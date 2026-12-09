@@ -392,6 +392,34 @@ export async function retryWorkflow(
         where: { id: parentId }
     });
     if (!parent) throw new Error("Workflow não encontrado");
+    if (
+        (parent.name === "academic-data-snapshot" ||
+            parent.name === "academic-data") &&
+        (parent.parameters as Record<string, unknown>)?.root === true
+    ) {
+        const children = await database.jobRequest.findMany({
+            where: { parentJobId: parentId }
+        });
+        if (
+            children.some(
+                (job) => job.status === "RUNNING" || job.status === "QUEUED"
+            )
+        )
+            throw new Error("Aguarde as partições em execução");
+        if (!children.some((job) => job.status === "FAILED"))
+            throw new Error("Nenhuma partição com falha");
+        await database.jobRequest.updateMany({
+            where: { parentJobId: parentId, status: JobRequestStatus.FAILED },
+            data: {
+                status: JobRequestStatus.QUEUED,
+                startedAt: null,
+                finishedAt: null,
+                errorMessage: null,
+                availableAt: new Date()
+            }
+        });
+        return;
+    }
     if (parent.status !== JobRequestStatus.FAILED)
         throw new Error("Somente workflows com falha podem ser retomados");
     const workflow = workflowParameters(parent.parameters);
@@ -433,7 +461,40 @@ export async function workflowStatus(database: JobExecutor, id: string) {
         where: { parentJobId: id },
         orderBy: { createdAt: "asc" }
     });
-    return { ...job, stages: children };
+    const parameters = job.parameters as Record<string, unknown> | null;
+    const expected = Array.isArray(parameters?.expectedPartitionKeys)
+        ? (parameters.expectedPartitionKeys as string[])
+        : children.map((child) => child.partitionKey);
+    const completed = children.filter(
+        (child) => child.status === "SUCCEEDED"
+    ).length;
+    const failed = children.filter((child) => child.status === "FAILED").length;
+    const pending = children.filter(
+        (child) => child.status === "QUEUED" || child.status === "RUNNING"
+    ).length;
+    const missing = expected.filter(
+        (key) => !children.some((child) => child.partitionKey === key)
+    );
+    const aggregate =
+        parameters?.root === true
+            ? {
+                  status:
+                      pending ||
+                      job.status === "RUNNING" ||
+                      job.status === "QUEUED"
+                          ? "RUNNING"
+                          : failed || missing.length || !expected.length
+                            ? "INCOMPLETE"
+                            : "COMPLETE",
+                  expected: expected.length,
+                  completed,
+                  failed,
+                  pending,
+                  missing,
+                  unavailablePeriods: parameters.unavailablePeriods ?? []
+              }
+            : undefined;
+    return { ...job, stages: children, ...(aggregate ? { aggregate } : {}) };
 }
 
 export async function writeWorkflowManifest(

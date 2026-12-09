@@ -58,8 +58,12 @@ export function createClassService({
     return {
         async list(query) {
             const filterWhere = classFilterWhere(query.filter);
-            const where: MyPrisma.ClassWhereInput =
-                filterWhere.length > 0 ? { AND: filterWhere } : {};
+            const where: MyPrisma.ClassWhereInput = {
+                AND: [
+                    ...filterWhere,
+                    ...(query.includeInactive ? [] : [{ isActive: true }])
+                ]
+            };
             const [total, items] = await Promise.all([
                 prisma.class.count({ where }),
                 prisma.class.findMany({

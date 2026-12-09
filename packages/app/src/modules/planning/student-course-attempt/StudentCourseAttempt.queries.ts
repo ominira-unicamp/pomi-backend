@@ -23,6 +23,7 @@ export const prismaStudentCourseFieldSelection = {
         },
         class: {
             select: {
+                isActive: true,
                 id: true,
                 code: true,
                 studyPeriod: {

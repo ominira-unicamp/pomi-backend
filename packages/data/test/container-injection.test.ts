@@ -9,7 +9,8 @@ test("resolves services with the Prisma dependency from the cradle", () => {
             databaseUrl: "postgresql://test",
             nodeEnv: "test",
             responseCacheEnabled: false,
-            responseCacheMaxMiB: 256,
+            responseCacheInitialMiB: 192,
+            responseCacheMaxMiB: 512,
             port: 3000
         },
         {} as never

@@ -52,6 +52,12 @@ export function injectionRequestPartition(
         return { partitionKey: String(parameters.year), parameters };
     }
     if (name === "academic-data" || name === "academic-data-snapshot") {
+        if (options.instituteCode !== undefined) {
+            const instituteCode = options.instituteCode.trim().toUpperCase();
+            if (!/^[A-Z][A-Z0-9]{1,9}$/.test(instituteCode))
+                throw new Error("Código de instituto inválido");
+            options = { ...options, instituteCode };
+        }
         const selected =
             options.year !== undefined ||
             options.firstYear !== undefined ||
@@ -224,4 +230,22 @@ export async function academicRequestPartitions(
         }
     }
     return partitions;
+}
+
+export function scheduledAcademicPeriods(now = new Date()) {
+    const parts = new Intl.DateTimeFormat("en", {
+        timeZone: "America/Sao_Paulo",
+        year: "numeric",
+        month: "numeric"
+    }).formatToParts(now);
+    const year = Number(parts.find((part) => part.type === "year")!.value);
+    const semester =
+        Number(parts.find((part) => part.type === "month")!.value) <= 6 ? 1 : 2;
+    return [
+        { year, semester: semester as 1 | 2 },
+        {
+            year: semester === 2 ? year + 1 : year,
+            semester: (semester === 2 ? 1 : 2) as 1 | 2
+        }
+    ];
 }

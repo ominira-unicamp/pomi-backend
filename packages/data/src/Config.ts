@@ -8,7 +8,13 @@ const dataConfigSchema = z.object({
         .enum(["true", "false"])
         .default("false")
         .transform((value) => value === "true"),
-    responseCacheMaxMiB: z.coerce.number().int().min(1).max(4096).default(256),
+    responseCacheInitialMiB: z.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(4096)
+        .default(192),
+    responseCacheMaxMiB: z.coerce.number().int().min(1).max(4096).default(512),
     dataAdminToken: z.string().min(1).optional(),
     nodeEnv: z
         .enum(["development", "test", "production"])
@@ -23,6 +29,8 @@ export function loadDataConfig(environment: NodeJS.ProcessEnv): DataConfig {
         corsOrigins: environment.CORS_ORIGINS ?? environment.CORS_ORIGIN,
         port: environment.PORT ?? environment.POMI_DATA_PORT,
         responseCacheEnabled: environment.POMI_DATA_RESPONSE_CACHE_ENABLED,
+        responseCacheInitialMiB:
+            environment.POMI_DATA_RESPONSE_CACHE_INITIAL_MIB,
         responseCacheMaxMiB: environment.POMI_DATA_RESPONSE_CACHE_MAX_MIB,
         dataAdminToken: environment.POMI_DATA_ADMIN_TOKEN,
         nodeEnv: environment.NODE_ENV

@@ -138,6 +138,7 @@ const periodPlanningScheduleSchema = z
 
 export const periodPlanningClass = z
     .object({
+        isActive: z.boolean(),
         id: z.number().int(),
         code: z.string(),
         reservationPrograms: z.array(

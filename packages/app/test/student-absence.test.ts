@@ -168,3 +168,14 @@ test("creates an absence for the attempt schedule and matching date", async () =
             end: "10:00"
         });
 });
+
+test("não permite nova falta em um horário preservado somente para histórico", async () => {
+    const { validateAbsenceFacts } =
+        await import("../src/modules/planning/student-absence/StudentAbsence.rules.js");
+    const result = validateAbsenceFacts(
+        { date: "2027-03-01" },
+        { classId: 1 },
+        { classId: 1, dayOfWeek: "MONDAY", isActive: false }
+    );
+    assert.equal(result.isErr(), true);
+});

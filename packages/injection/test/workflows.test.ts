@@ -188,3 +188,45 @@ test("valida envelope antes da persistência do workflow", async () => {
         await rm(directory, { recursive: true, force: true });
     }
 });
+
+test("resultado acadêmico exige todas as partições e retoma apenas falhas", async () => {
+    const { workflowStatus, retryWorkflow } =
+        await import("../src/workflows.js");
+    const children = [
+        { partitionKey: "2027-1-IC", status: "SUCCEEDED" },
+        { partitionKey: "2027-1-IFGW", status: "FAILED" }
+    ];
+    const writes: unknown[] = [];
+    const database = {
+        jobRequest: {
+            findUnique: async () => ({
+                id: "root",
+                name: "academic-data-snapshot",
+                status: "SUCCEEDED",
+                parameters: {
+                    root: true,
+                    expectedPartitionKeys: ["2027-1-IC", "2027-1-IFGW"]
+                }
+            }),
+            findMany: async () => children,
+            updateMany: async (input: unknown) => {
+                writes.push(input);
+                return { count: 1 };
+            }
+        }
+    };
+    assert.equal(
+        (await workflowStatus(database as never, "root")).aggregate?.status,
+        "INCOMPLETE"
+    );
+    await retryWorkflow(database as never, {} as never, "root");
+    assert.deepEqual((writes[0] as { where: unknown }).where, {
+        parentJobId: "root",
+        status: "FAILED"
+    });
+    children[1].status = "SUCCEEDED";
+    assert.equal(
+        (await workflowStatus(database as never, "root")).aggregate?.status,
+        "COMPLETE"
+    );
+});

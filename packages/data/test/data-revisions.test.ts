@@ -103,7 +103,7 @@ test("courses use a global revision while classes select study periods", async (
                         revision: 7n,
                         contentHash: "a".repeat(64),
                         hashSchemaVersion: 1,
-                        representationVersion: "1"
+                        representationVersion: "2"
                     }
                 ];
             }

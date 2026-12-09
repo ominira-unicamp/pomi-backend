@@ -3,6 +3,13 @@ import { readFile, rm } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import type { InjectionContext } from "./services/InjectionTypes.js";
 
+type SnapshotContext = Omit<InjectionContext, "prisma"> & {
+    prisma: Pick<
+        InjectionContext["prisma"],
+        "$executeRawUnsafe" | "$queryRawUnsafe"
+    >;
+};
+
 export type SnapshotComponent = {
     status: "COMPLETE" | "UNAVAILABLE" | "FAILED";
     path: string | null;
@@ -103,7 +110,7 @@ export async function snapshotComponentPaths(
 }
 
 export async function beginSnapshotPersistence(
-    context: InjectionContext,
+    context: SnapshotContext,
     manifest: SnapshotManifest,
     { workflow, partitionKey }: { workflow: string; partitionKey: string }
 ) {
@@ -140,7 +147,7 @@ export async function beginSnapshotPersistence(
 }
 
 export async function failSnapshotPersistence(
-    context: InjectionContext,
+    context: SnapshotContext,
     snapshotId: string
 ) {
     await context.prisma.$executeRawUnsafe(
@@ -150,9 +157,13 @@ export async function failSnapshotPersistence(
 }
 
 export async function publishSnapshot(
-    context: InjectionContext,
+    context: SnapshotContext,
     manifest: SnapshotManifest,
-    { workflow, partitionKey }: { workflow: string; partitionKey: string }
+    {
+        workflow,
+        partitionKey,
+        retain = true
+    }: { workflow: string; partitionKey: string; retain?: boolean }
 ) {
     await context.prisma.$executeRawUnsafe(
         `UPDATE app."DataSnapshotComponent" SET status = 'PERSISTED', "persistedAt" = NOW(), "updatedAt" = NOW() WHERE "snapshotId" = $1 AND status = 'COMPLETE'`,
@@ -162,6 +173,13 @@ export async function publishSnapshot(
         `UPDATE app."DataSnapshot" SET status = 'PUBLISHED', "persistedAt" = NOW(), "publishedAt" = NOW(), "updatedAt" = NOW() WHERE id = $1`,
         manifest.snapshotId
     );
+    if (retain) await retainSnapshots(context, { workflow, partitionKey });
+}
+
+export async function retainSnapshots(
+    context: SnapshotContext,
+    { workflow, partitionKey }: { workflow: string; partitionKey: string }
+) {
     const rows = await context.prisma.$queryRawUnsafe<
         Array<{
             id: string;

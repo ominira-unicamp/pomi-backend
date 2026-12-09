@@ -1159,6 +1159,7 @@ model Room {
 }
 
 model Class {
+  isActive              Boolean                @default(true)
   id                    Int                    @id @default(autoincrement())
   code                  String
   studyPeriod           StudyPeriod            @relation(fields: [studyPeriodId], references: [id])
@@ -1202,6 +1203,7 @@ enum DayOfWeek {
 }
 
 model ClassSchedule {
+  isActive  Boolean @default(true)
   id        Int       @id @default(autoincrement())
   dayOfWeek DayOfWeek
   start     String

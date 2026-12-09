@@ -46,6 +46,7 @@ function buildStudentCourseAttempt(
         course: courseData,
         class: classData
             ? {
+                  isActive: classData.isActive,
                   id: classData.id,
                   code: classData.code,
                   professors: classData.professors

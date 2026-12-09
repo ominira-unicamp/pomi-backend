@@ -9,7 +9,7 @@ import { injectAcademicDataSnapshot } from "../src/services/AcademicDataSnapshot
 test("snapshot rejeita versão antiga e créditos ausentes antes da persistência", async () => {
     const directory = await mkdtemp(join(tmpdir(), "academic-snapshot-"));
     try {
-        for (const version of [1, 2]) {
+        for (const version of [1, 2, 3]) {
             const data = JSON.stringify({
                 year: 2027,
                 semester: 1,
@@ -56,7 +56,7 @@ test("snapshot rejeita versão antiga e créditos ausentes antes da persistênci
             } as unknown as Parameters<typeof injectAcademicDataSnapshot>[0];
             await assert.rejects(
                 injectAcademicDataSnapshot(context),
-                version === 1 ? /Protocolo/ : /Créditos ausentes/
+                version < 3 ? /Protocolo/ : /credits/
             );
         }
     } finally {

@@ -17,6 +17,7 @@ import type {
     ResponseEffect
 } from "./EndpointContract.js";
 import {
+    cacheDiagnosticHeaders,
     serializeJson,
     type EndpointExecution,
     type EndpointExecutor
@@ -129,7 +130,11 @@ export function buildEndpointHandler<
                       input: parsed.data,
                       request,
                       execute,
-                      serialize: (body) => serializeJson(body, request)
+                      serialize: (body) => serializeJson(body, request),
+                      report: (diagnostics) => {
+                          if (!response.headersSent)
+                              response.set(cacheDiagnosticHeaders(diagnostics));
+                      }
                   })
                 : await execute();
         } catch (error) {
