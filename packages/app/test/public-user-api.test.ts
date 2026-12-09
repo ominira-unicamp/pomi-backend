@@ -178,7 +178,7 @@ test("canonical user HTTP keeps its target and effects for authorized human, adm
     const endpoint = server.address();
     assert.ok(endpoint && typeof endpoint !== "string");
     const token = (subject: string) =>
-        new SignJWT({ email: "s123456@dac.unicamp.br" })
+        new SignJWT({})
             .setProtectedHeader({ alg: "RS256", kid: jwk.kid })
             .setIssuer(issuer)
             .setAudience("pomi-api")

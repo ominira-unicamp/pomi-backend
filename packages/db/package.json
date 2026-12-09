@@ -9,7 +9,7 @@
         "./generated": "./dist/prisma/generated/client.js"
     },
     "scripts": {
-        "build": "tsc -b",
+        "build": "DATABASE_URL=${DATABASE_URL:-postgresql://build:build@localhost:5432/build} npm run generate && tsc -b",
         "test": "tsx --test test/**/*.test.ts",
         "sync:academic-position-catalog": "tsx scripts/sync-academic-position-catalog.ts",
         "generate": "prisma generate --config prisma.config.ts --generator client && prisma generate --config prisma.config.ts --generator zod",

@@ -55,25 +55,21 @@ test("obtains input before running the configured injection", async () => {
         options: {},
         allowIssues: false
     };
-
     try {
         let injectedPath = "";
         const result = await runInjection(
             config,
             definition,
             undefined,
-            () => ({
-                async run({ inputPath }) {
-                    injectedPath = inputPath;
-                    assert.equal(
-                        await readFile(inputPath, "utf8"),
-                        '{"ok":true}'
-                    );
-                }
-            })
+            (injection) => {
+                injectedPath = injection.name;
+                return { async run() {} };
+            },
+            "obtain"
         );
         assert.equal(await readFile(result.inputPath, "utf8"), '{"ok":true}');
-        assert.equal(injectedPath, result.inputPath);
+        assert.equal(injectedPath, "");
+        assert.equal(result.mode, "obtain");
     } finally {
         await rm(directory, { recursive: true, force: true });
     }
