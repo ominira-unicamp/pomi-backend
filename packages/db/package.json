@@ -1,0 +1,28 @@
+{
+    "name": "@pomi/db",
+    "version": "1.0.0-rc.1",
+    "private": true,
+    "type": "module",
+    "exports": {
+        ".": "./dist/src/index.js",
+        "./client": "./dist/src/PrismaClient.js",
+        "./generated": "./dist/prisma/generated/client.js"
+    },
+    "scripts": {
+        "build": "DATABASE_URL=${DATABASE_URL:-postgresql://build:build@localhost:5432/build} npm run generate && tsc -b",
+        "test": "tsx --test test/**/*.test.ts",
+        "sync:academic-position-catalog": "tsx scripts/sync-academic-position-catalog.ts",
+        "generate": "prisma generate --config prisma.config.ts --generator client && prisma generate --config prisma.config.ts --generator zod",
+        "migrate:dev": "prisma migrate dev --config prisma.config.ts",
+        "migrate:deploy": "node --import tsx scripts/deploy-identities.ts",
+        "migrate:status": "prisma migrate status --config prisma.config.ts",
+        "data:revisions": "node --import tsx scripts/data-revisions.ts",
+        "data:revisions:install": "node --import tsx scripts/install-data-revisions.ts"
+    },
+    "dependencies": {
+        "@prisma/adapter-pg": "7.8.0",
+        "@prisma/client": "^7.2.0",
+        "dotenv": "^17.2.3",
+        "pg": "^8.16.3"
+    }
+}
